@@ -409,7 +409,9 @@ html[data-tauri="true"] .macos-titlebar-drag {
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  grid-auto-rows: max-content;
   align-content: start;
+  align-items: start;
   gap: 14px;
   padding: 6px 4px 12px 2px;
   overflow-y: auto;
@@ -422,6 +424,7 @@ html[data-tauri="true"] .macos-titlebar-drag {
 
 .gallery-card {
   min-width: 0;
+  height: auto;
   overflow: hidden;
   border: 1px solid #cccec0;
   background: #f8f7ee;
@@ -443,9 +446,15 @@ html[data-tauri="true"] .macos-titlebar-drag {
 
 .gallery-thumb-wrap {
   position: relative;
-  aspect-ratio: 4 / 3;
+  flex: 0 0 136px;
+  width: 100%;
+  height: 136px;
   background: #e5e7da;
   overflow: hidden;
+}
+
+[data-dark-surface="true"] .gallery-thumb-wrap {
+  background: #1b211d;
 }
 
 .gallery-thumb-wrap img {
