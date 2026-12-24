@@ -1,0 +1,575 @@
+/* Rhine Optics Archive — Album & Image Host Extensions (aligned with Rhine-Music-Database paper tokens) */
+
+[data-mode="detail"] .powered {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.callout-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 4px;
+}
+
+.quick-copy-link {
+  background: transparent;
+  border: 0;
+  padding: 6px 0;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #626b60;
+  cursor: pointer;
+  border-bottom: 1px solid transparent;
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.quick-copy-link:hover {
+  color: #222a25;
+  border-bottom-color: #d5a348;
+}
+
+[data-dark-surface="true"] .quick-copy-link {
+  color: var(--theme-muted);
+}
+
+[data-dark-surface="true"] .quick-copy-link:hover {
+  color: var(--theme-ink);
+  border-bottom-color: var(--theme-accent);
+}
+
+/* 2x2 Action Matrix in Detail Panel (inspired by Rhine-Music-Database detail.webp) */
+.link-matrix {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 18px;
+}
+
+.link-matrix button {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.link-matrix .matrix-primary {
+  background: #222a25;
+  color: #f8f7ee;
+  border: 1px solid #222a25;
+  font-weight: 500;
+}
+
+.link-matrix .matrix-primary:hover {
+  opacity: 0.88;
+}
+
+.link-matrix .matrix-secondary {
+  background: transparent;
+  color: #222a25;
+  border: 1px solid #cccec0;
+}
+
+.link-matrix .matrix-secondary:hover {
+  border-color: #222a25;
+  background: rgba(34, 42, 37, 0.05);
+}
+
+[data-dark-surface="true"] .link-matrix .matrix-primary {
+  background: var(--theme-ink);
+  color: var(--theme-paper);
+  border-color: var(--theme-ink);
+}
+
+[data-dark-surface="true"] .link-matrix .matrix-secondary {
+  color: var(--theme-ink);
+  border-color: var(--theme-line);
+}
+
+[data-dark-surface="true"] .link-matrix .matrix-secondary:hover {
+  border-color: var(--theme-ink);
+  background: var(--theme-field);
+}
+
+/* Link list inside Tab 02 */
+.link-format-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.link-format-row label {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #626b60;
+  margin-bottom: 4px;
+}
+
+.link-format-input-wrap {
+  display: flex;
+  gap: 6px;
+}
+
+.link-format-input-wrap input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(34, 42, 37, 0.04);
+  border: 1px solid #cccec0;
+  color: inherit;
+}
+
+.link-format-input-wrap button {
+  padding: 0 12px;
+  font-size: 12px;
+  border: 1px solid #cccec0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.link-format-input-wrap button:hover {
+  border-color: currentColor;
+}
+
+/* Edit form inside Tab 03 */
+.photo-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.photo-edit-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #626b60;
+}
+
+.photo-edit-form input,
+.photo-edit-form select,
+.photo-edit-form textarea {
+  padding: 7px 10px;
+  font-size: 13px;
+  background: rgba(34, 42, 37, 0.04);
+  border: 1px solid #cccec0;
+  color: inherit;
+  font-family: inherit;
+}
+
+.photo-edit-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.photo-edit-actions button {
+  padding: 7px 14px;
+  font-size: 12px;
+  cursor: pointer;
+  border: 1px solid #222a25;
+}
+
+.photo-edit-actions .btn-save {
+  background: #222a25;
+  color: #f8f7ee;
+}
+
+.photo-edit-actions .btn-danger {
+  background: transparent;
+  color: #994320;
+  border-color: #994320;
+  margin-left: auto;
+}
+
+/* Visual Gallery Modal (inspired by Rhine-Music-Database discover.webp) */
+.gallery-modal {
+  width: min(1080px, 94vw) !important;
+  max-height: 88vh !important;
+}
+
+.gallery-hero-row {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 720px) {
+  .gallery-hero-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gallery-upload-card {
+  background: #e5e7da;
+  color: #222a25;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid #d4d7c7;
+  cursor: pointer;
+  transition: border-color 0.18s ease;
+}
+
+.gallery-upload-card:hover {
+  border-color: #222a25;
+}
+
+[data-dark-surface="true"] .gallery-upload-card {
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  border-color: var(--theme-line);
+}
+
+.gallery-upload-card .eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  opacity: 0.7;
+}
+
+.gallery-upload-card strong {
+  display: block;
+  font-size: 16px;
+  margin: 4px 0;
+}
+
+.gallery-upload-card p {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.gallery-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gallery-upload-actions button {
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gallery-upload-actions .solid {
+  background: #222a25;
+  color: #f8f7ee;
+  border: 1px solid #222a25;
+}
+
+.gallery-upload-actions .ghost {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+}
+
+.gallery-account-card {
+  background: #222a25;
+  color: #edf0df;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}
+
+.gallery-account-card .eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #a5ad9d;
+}
+
+.gallery-account-card strong {
+  display: block;
+  font-size: 15px;
+  margin: 4px 0 6px;
+}
+
+.gallery-account-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #b7bfb0;
+}
+
+.gallery-account-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.gallery-account-actions .amber-btn {
+  background: #d5a348;
+  color: #1e2420;
+  border: 1px solid #d5a348;
+  font-weight: 600;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gallery-account-actions .dark-outline-btn {
+  background: transparent;
+  color: #edf0df;
+  border: 1px solid #4d594f;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gallery-account-actions .dark-outline-btn:hover {
+  border-color: #edf0df;
+}
+
+/* Visual Photo Grid inside Modal */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 14px;
+  padding: 6px 2px 12px;
+  overflow-y: auto;
+  max-height: 44vh;
+}
+
+.gallery-card {
+  border: 1px solid #cccec0;
+  background: #f8f7ee;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.gallery-card:hover {
+  border-color: #222a25;
+  transform: translateY(-2px);
+}
+
+[data-dark-surface="true"] .gallery-card {
+  background: var(--theme-field);
+  border-color: var(--theme-line);
+}
+
+.gallery-thumb-wrap {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: #e5e7da;
+  overflow: hidden;
+}
+
+.gallery-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gallery-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: ui-monospace, monospace;
+  background: rgba(248, 247, 238, 0.9);
+  color: #222a25;
+  border: 1px solid rgba(34, 42, 37, 0.2);
+}
+
+.gallery-card-meta {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gallery-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gallery-card-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #626b60;
+}
+
+.gallery-card-copy {
+  border: 1px solid #cccec0;
+  background: transparent;
+  color: inherit;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.gallery-card-copy:hover {
+  background: #222a25;
+  color: #f8f7ee;
+  border-color: #222a25;
+}
+
+/* Bilibili Auth Panel inside Settings Modal */
+.bili-settings-box {
+  border: 1px solid #cccec0;
+  background: rgba(229, 231, 218, 0.45);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+[data-dark-surface="true"] .bili-settings-box {
+  border-color: var(--theme-line);
+  background: var(--theme-field);
+}
+
+.bili-auth-grid {
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  gap: 16px;
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .bili-auth-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bili-qr-frame {
+  width: 128px;
+  height: 128px;
+  background: #ffffff;
+  border: 1px solid #cccec0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 11px;
+  color: #626b60;
+  text-align: center;
+  padding: 6px;
+}
+
+.bili-qr-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bili-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bili-btn-row button {
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  border: 1px solid #222a25;
+}
+
+.bili-btn-row .primary {
+  background: #222a25;
+  color: #f8f7ee;
+}
+
+.bili-btn-row .secondary {
+  background: transparent;
+  color: inherit;
+  border-color: #cccec0;
+}
+
+.bili-cookie-details {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #cccec0;
+  font-size: 12px;
+}
+
+.bili-cookie-details summary {
+  cursor: pointer;
+  color: #626b60;
+}
+
+.bili-cookie-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bili-cookie-form input {
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+  background: #f8f7ee;
+  border: 1px solid #cccec0;
+  color: #222a25;
+}
+
+/* Global Drag-and-Drop Overlay */
+.global-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(241, 240, 231, 0.86);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.global-drop-overlay.visible {
+  display: flex;
+}
+
+.global-drop-frame {
+  border: 2px dashed #222a25;
+  background: #f8f7ee;
+  padding: 40px 56px;
+  text-align: center;
+  color: #222a25;
+  box-shadow: 0 20px 50px rgba(34, 42, 37, 0.14);
+}
+
+.global-drop-frame .kicker {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: #805600;
+  font-family: ui-monospace, monospace;
+}
+
+.global-drop-frame strong {
+  display: block;
+  font-size: 22px;
+  margin-top: 8px;
+}
+
+.global-drop-frame p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #626b60;
+}
