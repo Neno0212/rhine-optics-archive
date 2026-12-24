@@ -291,14 +291,61 @@ pub async fn bili_upload_image(
     let auth = load_auth(&app)?.ok_or("尚未登录 B 站账号，请先在设置中扫码登录")?;
     let client = build_client()?;
 
-    let file_part = multipart::Part::bytes(bytes)
+    // 1. Primary: Bilibili Column / Article permanent image endpoint (/bfs/article/...)
+    // Unlike /bfs/new_dyn/ drafts, /bfs/article/ images are NOT auto-deleted when unposted.
+    let mut primary_url: Option<String> = None;
+    let is_gif = mime.eq_ignore_ascii_case("image/gif") || filename.to_lowercase().ends_with(".gif");
+    if !is_gif {
+        let cover_data_url = format!("data:{mime};base64,{}", BASE64.encode(&bytes));
+        let mut upcover_form = multipart::Form::new().text("cover", cover_data_url);
+        if !auth.bili_jct.is_empty() {
+            upcover_form = upcover_form.text("csrf", auth.bili_jct.clone());
+        }
+        let mut upcover_headers = HeaderMap::new();
+        upcover_headers.insert(
+            COOKIE,
+            HeaderValue::from_str(&cookie_header(&auth)).map_err(|_| "Cookie 构造失败".to_string())?,
+        );
+        upcover_headers.insert(REFERER, HeaderValue::from_static("https://member.bilibili.com/"));
+        upcover_headers.insert(ORIGIN, HeaderValue::from_static("https://member.bilibili.com"));
+        upcover_headers.insert(USER_AGENT, HeaderValue::from_static(UA));
+
+        if let Ok(resp) = client
+            .post("https://api.bilibili.com/x/article/creative/article/upcover")
+            .headers(upcover_headers)
+            .multipart(upcover_form)
+            .send()
+            .await
+        {
+            if let Ok(json) = resp.json::<serde_json::Value>().await {
+                if json["code"].as_i64() == Some(0) {
+                    if let Some(raw_url) = json["data"]["url"].as_str() {
+                        if !raw_url.is_empty() {
+                            primary_url = Some(raw_url.replacen("http://", "https://", 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(https_url) = primary_url {
+        crate::storage::cache_save_image(&app, &https_url, &mime, &bytes);
+        return Ok(UploadImageDto {
+            url: https_url,
+            width: 0,
+            height: 0,
+        });
+    }
+
+    // 2. Fallback: upload_bfs with category=daily (omit biz=new_dyn to avoid draft GC)
+    let file_part = multipart::Part::bytes(bytes.clone())
         .file_name(filename)
         .mime_str(&mime)
         .map_err(|e| format!("构建图片表单失败: {e}"))?;
 
     let mut form = multipart::Form::new()
         .part("file_up", file_part)
-        .text("biz", "new_dyn")
         .text("category", "daily");
 
     if !auth.bili_jct.is_empty() {
@@ -343,6 +390,8 @@ pub async fn bili_upload_image(
     let width = json["data"]["image_width"].as_u64().unwrap_or(0) as u32;
     let height = json["data"]["image_height"].as_u64().unwrap_or(0) as u32;
 
+    crate::storage::cache_save_image(&app, &https_url, &mime, &bytes);
+
     Ok(UploadImageDto {
         url: https_url,
         width,
@@ -351,7 +400,12 @@ pub async fn bili_upload_image(
 }
 
 #[tauri::command]
-pub async fn proxy_fetch_image(url: String) -> Result<String, String> {
+pub async fn proxy_fetch_image(app: AppHandle, url: String) -> Result<String, String> {
+    // 1. Check local persistent disk cache first (instant offline-safe load)
+    if let Some((mime, bytes)) = crate::storage::cache_load_image(&app, &url) {
+        return Ok(format!("data:{mime};base64,{}", BASE64.encode(bytes)));
+    }
+
     let parsed = Url::parse(&url).map_err(|_| "图片链接格式无效".to_string())?;
     let host = parsed.host_str().unwrap_or("");
     let allowed = host == "hdslb.com"
@@ -389,6 +443,8 @@ pub async fn proxy_fetch_image(url: String) -> Result<String, String> {
         .bytes()
         .await
         .map_err(|e| format!("读取图片字节失败: {e}"))?;
+
+    crate::storage::cache_save_image(&app, &url, &mime, &data);
 
     Ok(format!("data:{mime};base64,{}", BASE64.encode(data)))
 }
