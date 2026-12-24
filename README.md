@@ -19,10 +19,11 @@
 
 ## 下载与安装（macOS）
 
-前往本仓库右侧 **[Releases](https://github.com/Neno0212/rhine-optics-archive/releases)** 页面下载对应芯片架构的 `.dmg` 安装包：
+前往本仓库右侧 **[Releases](https://github.com/Neno0212/rhine-optics-archive/releases)** 页面下载通用安装包（Apple Silicon M1/M2/M3/M4 与 Intel Mac 通吃）：
 
-- **M1 / M2 / M3 / M4（Apple Silicon）**：`Rhine-Optics-Archive-AppleSilicon-arm64.dmg`
-- **Intel Mac**：`Rhine-Optics-Archive-Intel-x64.dmg`
+- **macOS Universal**：`Rhine-Optics-Archive-macOS-Universal.dmg`
+
+> **数据持久化说明**：相册索引与登录凭证保存在 macOS 标准目录 `~/Library/Application Support/com.rhineoptics.archive/`，覆盖升级或卸载重装均不会丢失已上传记录。
 
 ### 首次打开说明
 由于开源小工具未购买商业 Apple Developer 签名证书，首次将 App 拖入「应用程序」后若系统提示无法打开，请在「终端」运行一次：
@@ -38,10 +39,11 @@ xattr -cr "/Applications/Rhine Optics Archive.app"
 | `←` / `→` | 切换相册列（精选档案 / 插画壁纸 / 摄影记录 / 视觉设计 / 日常切片） |
 | `↑` / `↓` | 切换当前相册列的前后照片 |
 | `Enter` | 抽出实体盒并触发同步解密详情页 |
-| `U` | 选择本地图片上传归档 |
+| `U` / `Cmd + O` | 选择本地图片上传归档 |
 | `Cmd + V` | 直接上传剪贴板截图或图片 |
-| `/` | 打开可视化「相册目录」画廊浮层 |
-| `Esc` | 关闭弹层或返回 3D 阵列 |
+| `/` / `Cmd + K` | 打开可视化「相册目录」画廊浮层 |
+| `,` / `Cmd + ,` | 打开「账号设置」面板 |
+| `Esc` / `Cmd + W` | 关闭弹层或返回 3D 阵列 |
 
 ## 本地开发与构建
 

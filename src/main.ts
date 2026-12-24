@@ -72,7 +72,7 @@ import { enableGamepad, isGamepadEvent, onInputDevice } from "./gamepad";
 let wallpaperEffects: WallpaperEffects | undefined;
 
 import "./album-ui.css";
-import { loadPersistedAlbum } from "./album-bridge";
+import { isTauriDesktop, loadPersistedAlbum } from "./album-bridge";
 import { ALBUM_COLUMNS, type BiliAccount } from "./album-types";
 import {
   buildLinkFormats,
@@ -83,6 +83,7 @@ import {
   importAlbumBackup,
   ingestUploadedFiles,
   logoutBili,
+  openLocalDataDir,
   removePhotoRecord,
   renderBiliSettingsMarkup,
   saveBiliCookie,
@@ -95,6 +96,10 @@ import {
 } from "./album-features";
 import { replaceAllRecords } from "./data";
 
+if (isTauriDesktop()) {
+  document.documentElement.dataset.tauri = "true";
+}
+
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 import { logo, brandHeading } from "./brand";
@@ -105,10 +110,10 @@ $("#stage").innerHTML = `
   <div id="boot-background" class="boot-background"><svg viewBox="0 0 1920 1080" preserveAspectRatio="none"><g fill="none" stroke="#fff" stroke-width="3"><path d="M-210 705C-45 705 182 704 247 567C337 377 99 306 4 435S27 680 169 631C309 584 227 314 279 111S568-113 568-113"/><path d="M1560-80C1374 114 1671 168 1601 323S1371 367 1431 480S1692 666 1559 787S1329 886 1498 1130"/><circle cx="1450" cy="648" r="346"/><circle cx="1450" cy="648" r="348"/></g></svg></div>
   <header class="brand">${brandHeading}</header>
   <nav class="system-nav" aria-label="系统导航">
-    <button data-action="upload" title="上传图像至 B 站图床 (快捷键 U)">＋ 上传归档 <span class="key">U</span></button>
-    <button data-action="search"><span class="nav-glyph">⌕</span> 相册目录 <span class="key">/</span></button>
+    <button data-action="upload" title="上传图像至 B 站图床 (快捷键 U / ⌘O)">＋ 上传归档 <span class="key">U</span></button>
+    <button data-action="search" title="打开相册目录 (快捷键 / / ⌘K)"><span class="nav-glyph">⌕</span> 相册目录 <span class="key">/</span></button>
     <button data-action="saved" aria-label="查看收藏档案" title="收藏档案">＋ 收藏 <span id="saved-count">00</span></button>
-    <button class="settings-button" data-action="settings" aria-label="B站账号与系统设置" title="B站账号与系统设置"><span class="settings-glyph" aria-hidden="true">◷</span><span class="settings-label">账号与设置</span></button>
+    <button class="settings-button" data-action="settings" aria-label="B站账号与系统设置" title="B站账号与系统设置 (快捷键 ⌘,)"><span class="nav-status-dot" id="nav-bili-dot" aria-hidden="true"></span>账号设置 <span class="key">,</span></button>
   </nav>
   <button id="skip" class="skip" data-action="skip">ENTER ARCHIVE <span>↗</span></button>
   <section id="boot" class="boot" aria-label="系统启动">
@@ -150,7 +155,7 @@ $("#boot-background").insertAdjacentHTML(
 const bootSequence = new BootSequence($("#stage"));
 $("#viewport").insertAdjacentHTML(
   "beforeend",
-  '<button class="mobile-entry" data-action="skip">进入档案 <span>→</span></button>',
+  '<div class="macos-titlebar-drag" data-tauri-drag-region></div><button class="mobile-entry" data-action="skip">进入档案 <span>→</span></button>',
 );
 
 type Mode = "boot" | "archive" | "detail";
@@ -330,10 +335,15 @@ $(".mobile-entry").inert = true;
 let biliAccount: BiliAccount = { loggedIn: false };
 function syncAccountStatusUi() {
   const el = document.getElementById("footer-bili-status");
-  if (!el) return;
-  el.textContent = biliAccount.loggedIn
-    ? `BILIBILI CONNECTED · ${biliAccount.uname || "UID " + (biliAccount.uid ?? "")}`
-    : "LOCAL VAULT · 未登录 B 站（点击右上角扫码）";
+  if (el) {
+    el.textContent = biliAccount.loggedIn
+      ? `BILIBILI CONNECTED · ${biliAccount.uname || "UID " + (biliAccount.uid ?? "")}`
+      : "LOCAL VAULT · 未登录 B 站（点击右上角扫码）";
+  }
+  const dot = document.getElementById("nav-bili-dot");
+  if (dot) {
+    dot.dataset.connected = biliAccount.loggedIn ? "true" : "false";
+  }
 }
 const entry: StartupGate | undefined = undefined;
 let audioPreview = false,
@@ -951,7 +961,7 @@ function motionPreferenceNoteMarkup() {
   return `<div id="motion-preference-note" class="motion-preference-note"><p>${motionSummary(prefs.motion)}</p><span>预设：${preset === "full" ? "完整动画" : preset === "reduced" ? "减少动画" : "自定义"} · 选择会保存在本机</span>${allEnabled ? "" : '<button data-action="enable-motion">启用完整动画并重播 ↻</button>'}</div>`;
 }
 function settingsMarkup() {
-  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd> 上传 <kbd>⌘V</kbd> 贴图 <kbd>/</kbd> 目录 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
+  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>⌘O</kbd> 上传 <kbd>⌘V</kbd> 贴图 <kbd>/</kbd>/<kbd>⌘K</kbd> 目录 <kbd>⌘,</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1.1 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
 }
 
 document.addEventListener("input", (e) => {
@@ -1170,6 +1180,10 @@ document.addEventListener("click", (e) => {
       exportAlbumBackup(notify);
     } else if (act === "import-backup") {
       $<HTMLInputElement>("#album-import-input").click();
+    } else if (act === "open-data-dir") {
+      void openLocalDataDir()
+        .then((dir) => notify(dir ? `已在 Finder 打开：${dir}` : "仅桌面客户端支持打开本机目录"))
+        .catch((err) => notify(err instanceof Error ? err.message : String(err)));
     }
     return;
   }
@@ -1443,6 +1457,33 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === ",") {
+      e.preventDefault();
+      if (mode === "boot") setMode("archive");
+      if (modal === "settings") closeModal();
+      else openModal("settings");
+      return;
+    }
+    if (k === "k" || (k === "f" && !typing)) {
+      e.preventDefault();
+      if (mode === "boot") setMode("archive");
+      openModal("search");
+      return;
+    }
+    if (k === "o" && !modal) {
+      e.preventDefault();
+      $<HTMLInputElement>("#album-file-input").click();
+      return;
+    }
+    if (k === "w" && modal) {
+      e.preventDefault();
+      closeModal();
+      return;
+    }
+  }
   if (typing || modal || !ready) return;
   if (
     (e.target as HTMLElement).dataset.tab &&
@@ -1460,6 +1501,11 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (mode === "boot") setMode("archive");
     openModal("search");
+  }
+  if (e.key === "," && !mod && !e.altKey) {
+    e.preventDefault();
+    if (mode === "boot") setMode("archive");
+    openModal("settings");
   }
   if ((e.key === "u" || e.key === "U") && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
@@ -1581,6 +1627,17 @@ document.fonts.addEventListener("loadingdone", () =>
   documentDecryption.refresh(),
 );
 
+let windowFocused = document.hasFocus();
+let lastBgRenderMs = 0;
+let modalOpenedMs = 0;
+window.addEventListener("blur", () => {
+  windowFocused = false;
+});
+window.addEventListener("focus", () => {
+  windowFocused = true;
+  lastBgRenderMs = 0;
+});
+
 let lastTime = 0,
   frameCount = 0,
   frameStart = performance.now(),
@@ -1594,6 +1651,23 @@ function frame(ms: number) {
     requestAnimationFrame(frame);
     return;
   }
+  // macOS battery & GPU optimization: when window is unfocused, throttle loop to ~4 fps.
+  if (!windowFocused && mode !== "boot" && ms - lastBgRenderMs < 250) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (!windowFocused) lastBgRenderMs = ms;
+
+  if (modal && modalOpenedMs === 0) modalOpenedMs = ms;
+  else if (!modal) modalOpenedMs = 0;
+  // When a full-screen blurred modal is settled, skip redundant WebGL redraws behind it
+  // so macOS WebKit does not re-blur an animated 3D canvas while scrolling the gallery.
+  const modalPaused3d =
+    Boolean(modal) &&
+    !modalClosing &&
+    modalOpenedMs > 0 &&
+    ms - modalOpenedMs > 320;
+
   workbench?.tick();
   const time = ms / 1000;
   const theme = scene?.themeAmount ?? (prefs.colorTheme === "dark" ? 1 : 0);
@@ -1610,7 +1684,7 @@ function frame(ms: number) {
     motionActive("pointerParallax"),
   );
   // The calibrated 2D opening fully covers the scene until array entry.
-  if (!viewer?.isOpen && (!cinema || cinema.time >= 21.9))
+  if (!viewer?.isOpen && !modalPaused3d && (!cinema || cinema.time >= 21.9))
     scene?.update(time, cinema);
   viewer?.update(time);
   if (threeState === "closing" && scene?.presentationHidden) releaseThree();

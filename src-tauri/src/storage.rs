@@ -23,14 +23,37 @@ fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn write_private_file(path: &PathBuf, content: &str) -> Result<(), String> {
-    fs::write(path, content).map_err(|e| format!("写入文件失败: {e}"))?;
+fn write_atomic(path: &PathBuf, content: &str, private: bool) -> Result<(), String> {
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, content).map_err(|e| format!("写入临时文件失败: {e}"))?;
     #[cfg(unix)]
-    {
+    if private {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
     }
+    fs::rename(&tmp, path).map_err(|e| format!("保存文件失败: {e}"))?;
     Ok(())
+}
+
+pub fn open_data_dir(app: &AppHandle) -> Result<String, String> {
+    let dir = app_dir(app)?;
+    let path_str = dir.to_string_lossy().to_string();
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("无法在 Finder 中打开目录: {e}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+    }
+    Ok(path_str)
 }
 
 pub fn load_auth(app: &AppHandle) -> Result<Option<StoredAuth>, String> {
@@ -50,7 +73,7 @@ pub fn load_auth(app: &AppHandle) -> Result<Option<StoredAuth>, String> {
 pub fn save_auth(app: &AppHandle, auth: &StoredAuth) -> Result<(), String> {
     let path = app_dir(app)?.join("auth.json");
     let raw = serde_json::to_string_pretty(auth).map_err(|e| format!("序列化凭证失败: {e}"))?;
-    write_private_file(&path, &raw)
+    write_atomic(&path, &raw, true)
 }
 
 pub fn clear_auth(app: &AppHandle) -> Result<(), String> {
@@ -76,5 +99,5 @@ pub fn save_album_json(app: &AppHandle, records: &serde_json::Value) -> Result<(
     let path = app_dir(app)?.join("album.json");
     let raw =
         serde_json::to_string_pretty(records).map_err(|e| format!("序列化相册失败: {e}"))?;
-    fs::write(&path, raw).map_err(|e| format!("保存相册失败: {e}"))
+    write_atomic(&path, &raw, false)
 }

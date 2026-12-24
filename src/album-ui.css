@@ -193,17 +193,84 @@
   margin-left: auto;
 }
 
+/* Unified nav status dot for Settings button */
+.nav-status-dot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  flex-shrink: 0;
+  background: #c69238;
+  transform: rotate(45deg);
+  transition: background-color 0.25s ease;
+}
+
+.nav-status-dot[data-connected="true"] {
+  background: #6d8a55;
+}
+
+/* macOS Overlay Titlebar drag region (only active in Tauri desktop) */
+.macos-titlebar-drag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  z-index: 40;
+  -webkit-app-region: drag;
+  pointer-events: none;
+}
+
+html[data-tauri="true"] .macos-titlebar-drag {
+  pointer-events: auto;
+}
+
 /* Visual Gallery Modal (inspired by Rhine-Music-Database discover.webp) */
-.gallery-modal {
-  width: min(1080px, 94vw) !important;
-  max-height: 88vh !important;
+.terminal-modal.gallery-modal {
+  width: 1260px;
+  height: 860px;
+  max-height: calc(100% - 88px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 53px 24px;
+}
+
+.terminal-modal.gallery-modal > .modal-top,
+.terminal-modal.gallery-modal > h2,
+.terminal-modal.gallery-modal > .gallery-hero-row,
+.terminal-modal.gallery-modal > .search-field,
+.terminal-modal.gallery-modal > .category-filters,
+.terminal-modal.gallery-modal > .modal-bottom {
+  flex-shrink: 0;
+}
+
+.terminal-modal.gallery-modal > h2 {
+  margin: 22px 0 18px;
+}
+
+.terminal-modal.gallery-modal > .category-filters {
+  padding: 16px 0 14px;
+}
+
+.terminal-modal.gallery-modal > .modal-bottom {
+  position: static;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(191, 183, 167, 0.55);
+}
+
+:is([data-layout="compact"], [data-layout="portrait"]) .terminal-modal.gallery-modal {
+  width: min(760px, 100%);
+  height: 100%;
+  max-height: 850px;
+  padding: 0 20px 16px;
 }
 
 .gallery-hero-row {
   display: grid;
   grid-template-columns: 1.35fr 1fr;
   gap: 14px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 @media (max-width: 720px) {
@@ -338,15 +405,24 @@
 
 /* Visual Photo Grid inside Modal */
 .gallery-grid {
+  flex: 1 1 0;
+  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  align-content: start;
   gap: 14px;
-  padding: 6px 2px 12px;
+  padding: 6px 4px 12px 2px;
   overflow-y: auto;
-  max-height: 44vh;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #bbb4a6 transparent;
 }
 
 .gallery-card {
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid #cccec0;
   background: #f8f7ee;
   display: flex;

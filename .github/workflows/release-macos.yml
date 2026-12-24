@@ -88,5 +88,6 @@ jobs:
             ```bash
             xattr -cr "/Applications/Rhine Optics Archive.app"
             ```
-            随后即可正常双击打开。进入右上角「账号与设置」扫码登录自己的 B 站账号即可开始使用！
+            随后即可正常双击打开。进入右上角「账号设置」（快捷键 `⌘,`）扫码登录自己的 B 站账号即可开始使用！
+            > **升级说明**：相册索引与登录凭证独立保存在 `~/Library/Application Support/com.rhineoptics.archive`，直接覆盖安装或卸载重装均会自动保留已上传记录。
           files: artifacts/*.dmg

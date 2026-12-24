@@ -246,20 +246,33 @@ export async function uploadImageAsset(
   };
 }
 
+export async function openLocalDataDir(): Promise<string | null> {
+  if (!isTauriDesktop()) return null;
+  return tauriInvoke<string>("open_data_dir");
+}
+
 // ================= Anti-403 Image Loader for In-App Preview =================
 const imageDataCache = new Map<string, string>();
+const pendingImageFetches = new Map<string, Promise<string>>();
 
 export async function resolveRenderableImageUrl(url: string): Promise<string> {
   if (!url || url.startsWith("data:") || url.startsWith("blob:")) return url;
-  if (imageDataCache.has(url)) return imageDataCache.get(url)!;
+  const cached = imageDataCache.get(url);
+  if (cached) return cached;
   if (isTauriDesktop() && /hdslb\.com/i.test(url)) {
-    try {
-      const dataUrl = await tauriInvoke<string>("proxy_fetch_image", { url });
-      imageDataCache.set(url, dataUrl);
-      return dataUrl;
-    } catch {
-      return url;
-    }
+    const inflight = pendingImageFetches.get(url);
+    if (inflight) return inflight;
+    const req = tauriInvoke<string>("proxy_fetch_image", { url })
+      .then((dataUrl) => {
+        imageDataCache.set(url, dataUrl);
+        return dataUrl;
+      })
+      .catch(() => url)
+      .finally(() => {
+        pendingImageFetches.delete(url);
+      });
+    pendingImageFetches.set(url, req);
+    return req;
   }
   return url;
 }

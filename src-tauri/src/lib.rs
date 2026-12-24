@@ -13,12 +13,18 @@ fn album_save(app: AppHandle, records: serde_json::Value) -> Result<(), String> 
     storage::save_album_json(&app, &records)
 }
 
+#[tauri::command]
+fn open_data_dir(app: AppHandle) -> Result<String, String> {
+    storage::open_data_dir(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             album_load,
             album_save,
+            open_data_dir,
             bilibili::bili_get_account,
             bilibili::bili_logout,
             bilibili::bili_save_cookie,

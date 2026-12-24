@@ -10,6 +10,7 @@ import {
   getBiliAccount,
   isTauriDesktop,
   logoutBili,
+  openLocalDataDir,
   pollBiliQr,
   resolveRenderableImageUrl,
   saveBiliCookie,
@@ -239,12 +240,13 @@ export function renderBiliSettingsMarkup(account: BiliAccount): string {
         <div>
           <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">BILIBILI IMAGE HOST // B 站图床账号</div>
           <div style="font-size:14px;margin:4px 0 6px;">${statusLine}</div>
-          <div id="bili-qr-status" style="font-size:12px;opacity:0.75;">凭证仅加密保存在你自己的电脑上，各自独立不连坐。</div>
+          <div id="bili-qr-status" style="font-size:12px;opacity:0.78;">凭证与相册索引独立保存在本机 Application Support 目录，卸载重装或升级新版本均会自动保留数据。</div>
           <div class="bili-btn-row">
             <button type="button" class="primary" data-bili-action="start-qr">${account.loggedIn ? "重新扫码切换账号" : "生成 B 站扫码二维码"}</button>
             ${account.loggedIn ? '<button type="button" class="secondary" data-bili-action="logout">退出登录</button>' : ""}
             <button type="button" class="secondary" data-bili-action="export-backup">导出相册备份</button>
             <button type="button" class="secondary" data-bili-action="import-backup">导入备份</button>
+            ${desktop ? '<button type="button" class="secondary" data-bili-action="open-data-dir">在 Finder 中查看数据目录</button>' : ""}
           </div>
         </div>
       </div>
@@ -333,18 +335,29 @@ export async function startBiliQrFlow(
 }
 
 export async function hydrateGalleryThumbnails(container: HTMLElement) {
-  const imgs = container.querySelectorAll<HTMLImageElement>("img[data-photo-src]");
-  for (const img of imgs) {
-    const raw = img.dataset.photoSrc;
-    if (!raw) continue;
-    const resolved = await resolveRenderableImageUrl(raw);
-    if (img.isConnected) img.src = resolved;
-  }
+  const imgs = Array.from(
+    container.querySelectorAll<HTMLImageElement>("img[data-photo-src]"),
+  );
+  const concurrency = 6;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < imgs.length) {
+      const img = imgs[cursor++];
+      const raw = img.dataset.photoSrc;
+      if (!raw || img.src === raw) continue;
+      const resolved = await resolveRenderableImageUrl(raw);
+      if (img.isConnected) img.src = resolved;
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, imgs.length) }, () => worker()),
+  );
 }
 
 export {
   getBiliAccount,
   logoutBili,
+  openLocalDataDir,
   saveBiliCookie,
   removePhotoRecord,
   updatePhotoRecord,
