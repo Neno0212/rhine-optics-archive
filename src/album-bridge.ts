@@ -251,6 +251,20 @@ export async function openLocalDataDir(): Promise<string | null> {
   return tauriInvoke<string>("open_data_dir");
 }
 
+export async function deleteCachedImages(urls: string[]): Promise<void> {
+  const clean = urls.filter((u) => Boolean(u) && !u.startsWith("data:"));
+  for (const u of clean) {
+    imageDataCache.delete(u);
+    pendingImageFetches.delete(u);
+  }
+  if (clean.length === 0 || !isTauriDesktop()) return;
+  try {
+    await tauriInvoke<number>("cache_delete_images", { urls: clean });
+  } catch {
+    // non-fatal
+  }
+}
+
 // ================= Anti-403 Image Loader for In-App Preview =================
 const imageDataCache = new Map<string, string>();
 const pendingImageFetches = new Map<string, Promise<string>>();

@@ -18,6 +18,11 @@ fn open_data_dir(app: AppHandle) -> Result<String, String> {
     storage::open_data_dir(&app)
 }
 
+#[tauri::command]
+fn cache_delete_images(app: AppHandle, urls: Vec<String>) -> usize {
+    storage::cache_delete_images(&app, &urls)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -25,6 +30,7 @@ pub fn run() {
             album_load,
             album_save,
             open_data_dir,
+            cache_delete_images,
             bilibili::bili_get_account,
             bilibili::bili_logout,
             bilibili::bili_save_cookie,

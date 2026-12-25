@@ -1,0 +1,65 @@
+<p align="center">
+  <a href="README.md">简体中文</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <strong>繁體中文</strong>
+</p>
+
+# RHINE OPTICS ARCHIVE · 萊茵光學影像檔案庫
+
+一款受《明日方舟》特別映像「萊茵生命：訪問」啟發、面向 **macOS** 的三維私人視覺檔案庫與 **B 站圖床**桌面用戶端。
+
+> **開源致敬（MIT License）**：本專案的三維物理渲染引擎、透明磨砂壓克力檔案盒模型（`.glb`）、工作室光照與同步解密動效基於 [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI)（MIT）深度改造，UI 紙色規範與相簿互動參考 [Rhine-Music-Database](https://github.com/Rhine-Music-Database/Rhine-Music-Database)（MIT）。完整版權與授權聲明請見 [LICENSE](LICENSE) 與 [NOTICE.md](NOTICE.md)。
+
+## 核心特色
+
+- **原汁原味 Three.js 真 3D 物理渲染**：高精度磨砂壓克力盒模型、PBR 物理透射材質、工作室環境光與景深霧效；每張相片裝裱於壓克力盒內部，支援同步褪霧解密與 **360° 拆解模型檢視**。
+- **零伺服器 · 各自獨立的永久 B 站圖床**：
+  - 基於 **Tauri v2（Rust）** 直接對接 B 站官方 QR Code 掃碼登入介面（亦支援手動貼上 Cookie）。
+  - 採用長期存活的 `member.bilibili.com/x/vu/web/cover/up`（`/bfs/archive/`）主通道與 `openplatform` 備用通道，徹底避免草稿圖被自動清理。
+  - 憑證以 `0600` 權限儲存於本機目錄，每位使用者的相簿完全隔離。
+  - **本機磁碟原圖快取 + 防 403 代理**：上傳後同步於本機 `cache/` 留存副本，離線可瀏覽、0 延遲秒開。
+- **高效相簿管理與極速傳圖**：
+  - 視窗任意位置**拖曳圖片**、`Cmd+V` 貼上截圖，或按 `U` / `Cmd+O` 選取檔案即刻上傳。
+  - 視覺化「相簿目錄」（`/` 或 `Cmd+K`）支援卡片右上角一鍵 **★ 收藏** / **× 刪除**，以及**批次管理模式**（多選批次移動分類、批次收藏、批次刪除並同步清除本機快取）。
+  - 支援在「帳號設定」（`Cmd+,`）中**自訂 5 個相簿分類名稱**，並提供 JSON 備份匯出／匯入。
+  - 詳情頁內建 **2×2 複製矩陣**：一鍵複製原始直連、Markdown、防破圖 HTML (`no-referrer`) 與自訂代理外連。
+- **macOS 原生體驗最佳化**：
+  - 沉浸式 Overlay 透明標題列、Apple 標準超橢圓圖示、原生快速鍵（`Cmd+,` / `Cmd+O` / `Cmd+K` / `Cmd+W`），以及切至背景或開啟彈窗時的自動 GPU 省電節流。
+
+## 下載與安裝（macOS）
+
+前往 **[Releases](https://github.com/Neno0212/rhine-optics-archive/releases)** 頁面下載通用安裝檔（Apple Silicon M1/M2/M3/M4 與 Intel Mac 皆適用）：
+
+- **macOS Universal**：`Rhine-Optics-Archive-macOS-Universal.dmg`
+
+> **資料持久化說明**：相簿索引、本機原圖快取與登入憑證均儲存於 `~/Library/Application Support/com.rhineoptics.archive/`，覆蓋升級或移除重裝均不會遺失資料。
+
+### 首次開啟說明
+由於開源工具未購買商業 Apple Developer 簽章憑證，首次拖入「應用程式」若系統提示無法開啟，請於終端機執行一次：
+
+```bash
+xattr -cr "/Applications/Rhine Optics Archive.app"
+```
+
+## 快速鍵一覽
+
+| 快速鍵 | 功能 |
+| :--- | :--- |
+| `←` / `→` | 切換相簿列（可於設定中自訂分類名稱） |
+| `↑` / `↓` | 切換前後相片 |
+| `Enter` | 抽出檔案盒並開啟解密詳情頁 |
+| `U` / `Cmd + O` | 選取本機圖片上傳歸檔 |
+| `Cmd + V` | 直接上傳剪貼簿截圖或圖片 |
+| `/` / `Cmd + K` | 開啟視覺化「相簿目錄」（含快捷操作與批次管理） |
+| `,` / `Cmd + ,` | 開啟「帳號設定」面板 |
+| `Esc` / `Cmd + W` | 關閉彈窗或返回 3D 陣列 |
+
+## 本機開發與建置
+
+```bash
+npm install
+npm run dev          # 網頁端 3D 預覽
+npm run tauri dev    # macOS 桌面端完整除錯
+npm run tauri build  # 打包 macOS .dmg 安裝檔
+```

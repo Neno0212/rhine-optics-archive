@@ -1,0 +1,65 @@
+<p align="center">
+  <a href="README.md">简体中文</a> ·
+  <a href="README.en.md">English</a> ·
+  <strong>日本語</strong> ·
+  <a href="README.zh-TW.md">繁體中文</a>
+</p>
+
+# RHINE OPTICS ARCHIVE · ライン光学映像アーカイブ
+
+『アークナイツ』特別映像「ライン生命：アクセス」に着想を得た、**macOS** 向け 3D パーソナル画像アーカイブ＆ **Bilibili 画像ホスティング** デスクトップクライアントです。
+
+> **オープンソース謝辞（MIT License）**：3D 物理ベースレンダリングエンジン、すりガラス調アクリルケースモデル（`.glb`）、スタジオライティング、同期復号アニメーションは [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI)（MIT）をベースに改修しています。配色とカタログ UI は [Rhine-Music-Database](https://github.com/Rhine-Music-Database/Rhine-Music-Database)（MIT）を参考にしています。詳細は [LICENSE](LICENSE) および [NOTICE.md](NOTICE.md) をご覧ください。
+
+## 主な機能
+
+- **Three.js リアルタイム 3D 物理レンダリング**：PBR 透過マテリアルを用いたアクリルケース、スタジオ照明、被写界深度フォグ、黒塗り解除アニメーション、**360° 分解モデルビューア**を搭載。
+- **サーバーレス・完全独立型の Bilibili 画像ホスト**：
+  - **Tauri v2（Rust）** により Bilibili 公式 QR コードログインに直接対応（Cookie 手動入力も可）。
+  - 長期保存される `/bfs/archive/`（`member.bilibili.com/x/vu/web/cover/up`）および GIF 用 `openplatform` 経路を採用し、下書き画像の自動削除を回避。
+  - 認証情報は `0600` 権限でローカル保存され、ユーザーごとのアルバムは完全に分離されます。
+  - **ローカルディスクキャッシュ＋403 回避プロキシ**：アップロード画像をローカルの `cache/` にも保存するため、オフライン閲覧や高速表示が可能です。
+- **快適なアルバム管理＆アップロード**：
+  - ウィンドウ内への**ドラッグ＆ドロップ**、`Cmd+V` クリップボード貼り付け、`U` / `Cmd+O` ファイル選択で即座にアップロード。
+  - ビジュアルカタログ（`/` または `Cmd+K`）からワンクリックで **★ お気に入り**・**× 削除**、さらに**一括管理モード**（複数選択による一括カテゴリ移動・一括お気に入り・一括削除＋ローカルキャッシュ掃除）に対応。
+  - 「アカウント＆設定」（`Cmd+,`）から **5 つのアルバムカテゴリ名を自由にリネーム**可能。JSON バックアップのエクスポート／インポートにも対応。
+  - 詳細画面の **2×2 コピーマトリクス**：直リンク、Markdown、`no-referrer` 付き HTML、外部プロキシ URL をワンクリックコピー。
+- **macOS ネイティブ最適化**：
+  - 没入感のある Overlay タイトルバー、Apple 基準のスーパー楕円アイコン、ネイティブショートカット（`Cmd+,` / `Cmd+O` / `Cmd+K` / `Cmd+W`）、バックグラウンド時の自動 GPU 省電力スロットリング。
+
+## ダウンロード＆インストール（macOS）
+
+**[Releases](https://github.com/Neno0212/rhine-optics-archive/releases)** ページからユニバーサル版（Apple Silicon M1〜M4 / Intel Mac 両対応）をダウンロードしてください：
+
+- **macOS Universal**：`Rhine-Optics-Archive-macOS-Universal.dmg`
+
+> **データ永続化について**：アルバム索引・ローカルキャッシュ・ログイン情報は `~/Library/Application Support/com.rhineoptics.archive/` に保存されます。上書きアップデートや再インストールを行ってもデータは消えません。
+
+### 初回起動時の注意（未署名オープンソースビルド）
+初回起動時に「開発元を確認できない」等の警告が出た場合は、`アプリケーション` フォルダへ移動後、ターミナルで一度だけ以下を実行してください：
+
+```bash
+xattr -cr "/Applications/Rhine Optics Archive.app"
+```
+
+## ショートカット一覧
+
+| ショートカット | 機能 |
+| :--- | :--- |
+| `←` / `→` | アルバム列を切り替え（設定から名称変更可能） |
+| `↑` / `↓` | 前後の写真を選択 |
+| `Enter` | ケースを引き出して詳細ビューを開く |
+| `U` / `Cmd + O` | ローカル画像を選択してアップロード |
+| `Cmd + V` | クリップボードの画像を直接アップロード |
+| `/` / `Cmd + K` | ビジュアルカタログを開く（クイック操作・一括管理） |
+| `,` / `Cmd + ,` | アカウント＆設定を開く |
+| `Esc` / `Cmd + W` | モーダルを閉じる／3D 配列に戻る |
+
+## ローカル開発
+
+```bash
+npm install
+npm run dev          # Web 3D プレビュー
+npm run tauri dev    # macOS デスクトップ開発（Bilibili QR・アップロード対応）
+npm run tauri build  # macOS .dmg パッケージをビルド
+```

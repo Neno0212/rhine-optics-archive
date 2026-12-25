@@ -18,6 +18,7 @@ import {
   uploadImageAsset,
 } from "./album-bridge";
 import {
+  archiveColumns,
   nextPhotoId,
   prependPhotoRecord,
   records,
@@ -134,9 +135,9 @@ export async function ingestUploadedFiles(
           res.provider === "bilibili"
             ? "B站图床 · BFS CDN"
             : "本机私密库（未登录B站）",
-        category: ALBUM_COLUMNS.includes(category as any)
+        category: archiveColumns.includes(category)
           ? category
-          : ALBUM_COLUMNS[0],
+          : archiveColumns[0],
         date: formatNow(),
         lead: `${res.width} × ${res.height} · ${formatBytes(res.sizeBytes)}`,
         clearance: res.format,
@@ -269,6 +270,31 @@ export function renderBiliSettingsMarkup(account: BiliAccount): string {
           </div>
         </div>
       </details>
+    </div>
+  `;
+}
+
+export function renderColumnSettingsMarkup(): string {
+  return `
+    <div class="column-settings-box" id="column-settings-box">
+      <div class="column-settings-head">
+        <div>
+          <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">ALBUM CATEGORIES // 自定义相册分类</div>
+          <div style="font-size:12px;opacity:0.75;margin-top:3px;">可自由重命名 5 个相册列（例如：表情包、插画、旅行、参考图），已有图片会自动同步归属。</div>
+        </div>
+      </div>
+      <div class="column-settings-grid">
+        ${archiveColumns
+          .map(
+            (name, i) =>
+              `<label><span>0${i + 1}</span><input type="text" maxlength="16" data-col-input="${i}" value="${escapeHtml(name)}" /></label>`,
+          )
+          .join("")}
+      </div>
+      <div class="bili-btn-row">
+        <button type="button" class="primary" data-col-action="save">保存分类名称</button>
+        <button type="button" class="secondary" data-col-action="reset">恢复默认分类</button>
+      </div>
     </div>
   `;
 }

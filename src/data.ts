@@ -3,10 +3,54 @@ import { DEMO_RECORDS } from "./demo-artworks";
 
 export type ArchiveRecord = PhotoRecord;
 
-export const archiveColumns: string[] = [...ALBUM_COLUMNS];
-export const categories: string[] = ["全部档案", ...ALBUM_COLUMNS];
+const COLUMNS_STORAGE_KEY = "rhine-optics-columns";
 
-export const records: PhotoRecord[] = DEMO_RECORDS.map((r) => ({ ...r }));
+function loadInitialColumns(): string[] {
+  try {
+    const raw = localStorage.getItem(COLUMNS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (
+        Array.isArray(parsed) &&
+        parsed.length === ALBUM_COLUMNS.length &&
+        parsed.every((s) => typeof s === "string" && s.trim().length > 0)
+      ) {
+        return parsed.map((s) => s.trim());
+      }
+    }
+  } catch {}
+  return [...ALBUM_COLUMNS];
+}
+
+export const archiveColumns: string[] = loadInitialColumns();
+export const categories: string[] = ["全部档案", ...archiveColumns];
+
+export const records: PhotoRecord[] = DEMO_RECORDS.map((r) => {
+  const idx = (ALBUM_COLUMNS as readonly string[]).indexOf(r.category);
+  return { ...r, category: idx >= 0 ? archiveColumns[idx] : archiveColumns[0] };
+});
+
+export function renameArchiveColumns(nextNames: string[]): boolean {
+  if (nextNames.length !== archiveColumns.length) return false;
+  const cleaned = nextNames.map((s, i) => s.trim() || ALBUM_COLUMNS[i]);
+  if (new Set(cleaned).size !== cleaned.length) return false;
+  const mapping = new Map<string, string>();
+  archiveColumns.forEach((oldName, i) => mapping.set(oldName, cleaned[i]));
+  for (const rec of records) {
+    const mapped = mapping.get(rec.category);
+    if (mapped) rec.category = mapped;
+  }
+  archiveColumns.splice(0, archiveColumns.length, ...cleaned);
+  categories.splice(0, categories.length, "全部档案", ...cleaned);
+  try {
+    localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(cleaned));
+  } catch {}
+  return true;
+}
+
+export function resetArchiveColumns(): boolean {
+  return renameArchiveColumns([...ALBUM_COLUMNS]);
+}
 
 export function columnFiles(lane: number): number[] {
   const safeLane =
@@ -52,12 +96,19 @@ export function replaceAllRecords(next: PhotoRecord[]) {
   records.length = 0;
   for (const item of next) {
     if (!archiveColumns.includes(item.category)) {
-      item.category = archiveColumns[0];
+      const legacyIdx = (ALBUM_COLUMNS as readonly string[]).indexOf(item.category);
+      item.category = legacyIdx >= 0 ? archiveColumns[legacyIdx] : archiveColumns[0];
     }
     records.push(item);
   }
   if (records.length === 0) {
-    for (const demo of DEMO_RECORDS) records.push({ ...demo });
+    for (const demo of DEMO_RECORDS) {
+      const idx = (ALBUM_COLUMNS as readonly string[]).indexOf(demo.category);
+      records.push({
+        ...demo,
+        category: idx >= 0 ? archiveColumns[idx] : archiveColumns[0],
+      });
+    }
   }
 }
 
@@ -71,9 +122,35 @@ export function removePhotoRecord(id: string): boolean {
   if (idx < 0) return false;
   records.splice(idx, 1);
   if (records.length === 0) {
-    records.push({ ...DEMO_RECORDS[0] });
+    records.push({ ...DEMO_RECORDS[0], category: archiveColumns[0] });
   }
   return true;
+}
+
+export function removePhotoRecordsBatch(ids: Set<string>): string[] {
+  const removedUrls: string[] = [];
+  for (let i = records.length - 1; i >= 0; i--) {
+    if (ids.has(records[i].id)) {
+      removedUrls.push(records[i].source);
+      records.splice(i, 1);
+    }
+  }
+  if (records.length === 0) {
+    records.push({ ...DEMO_RECORDS[0], category: archiveColumns[0] });
+  }
+  return removedUrls;
+}
+
+export function movePhotoRecordsBatch(ids: Set<string>, targetCategory: string): number {
+  if (!archiveColumns.includes(targetCategory)) return 0;
+  let count = 0;
+  for (const rec of records) {
+    if (ids.has(rec.id) && rec.category !== targetCategory) {
+      rec.category = targetCategory;
+      count++;
+    }
+  }
+  return count;
 }
 
 export function updatePhotoRecord(

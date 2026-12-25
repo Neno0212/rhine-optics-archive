@@ -72,8 +72,12 @@ import { enableGamepad, isGamepadEvent, onInputDevice } from "./gamepad";
 let wallpaperEffects: WallpaperEffects | undefined;
 
 import "./album-ui.css";
-import { isTauriDesktop, loadPersistedAlbum } from "./album-bridge";
-import { ALBUM_COLUMNS, type BiliAccount } from "./album-types";
+import {
+  deleteCachedImages,
+  isTauriDesktop,
+  loadPersistedAlbum,
+} from "./album-bridge";
+import { type BiliAccount } from "./album-types";
 import {
   buildLinkFormats,
   copyToClipboard,
@@ -86,6 +90,7 @@ import {
   openLocalDataDir,
   removePhotoRecord,
   renderBiliSettingsMarkup,
+  renderColumnSettingsMarkup,
   saveBiliCookie,
   savePersistedAlbum,
   setConvertWebp,
@@ -94,7 +99,13 @@ import {
   stopQrPolling,
   updatePhotoRecord,
 } from "./album-features";
-import { replaceAllRecords } from "./data";
+import {
+  movePhotoRecordsBatch,
+  removePhotoRecordsBatch,
+  renameArchiveColumns,
+  replaceAllRecords,
+  resetArchiveColumns,
+} from "./data";
 
 if (isTauriDesktop()) {
   document.documentElement.dataset.tauri = "true";
@@ -167,6 +178,8 @@ let mode: Mode = "boot",
 let modal: "search" | "saved" | "settings" | null = null,
   searchQuery = "",
   filter = "全部档案";
+let bulkMode = false;
+const bulkSelected = new Set<string>();
 let activeTab = "overview";
 const reviewParams = new URLSearchParams(location.search);
 if (filmEnabled) {
@@ -778,7 +791,7 @@ function editTabMarkup() {
     <div class="panel-label">METADATA EDITOR / 编辑图像档案</div>
     <form class="photo-edit-form" id="photo-edit-form">
       <label>图像标题<input id="edit-photo-title" type="text" value="${escapeHtml(r.title)}" /></label>
-      <label>所属相册列<select id="edit-photo-category">${ALBUM_COLUMNS.map((c) => `<option value="${escapeHtml(c)}" ${c === r.category ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}</select></label>
+      <label>所属相册列<select id="edit-photo-category">${archiveColumns.map((c) => `<option value="${escapeHtml(c)}" ${c === r.category ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}</select></label>
       <label>备注说明<textarea id="edit-photo-note" rows="2">${escapeHtml(r.abstract)}</textarea></label>
       <div class="photo-edit-actions">
         <button type="submit" class="btn-save">保存修改</button>
@@ -843,6 +856,8 @@ function openModal(kind: NonNullable<typeof modal>) {
 }
 function closeModal(afterClose?: () => void) {
   stopQrPolling();
+  bulkMode = false;
+  bulkSelected.clear();
   if (!modal) {
     afterClose?.();
     return;
@@ -896,7 +911,7 @@ function renderModal() {
       </div>`;
 
   $("#modal-root").innerHTML =
-    `<div class="modal-backdrop"><section class="terminal-modal ${isSettings ? "settings-modal" : "gallery-modal"}" role="dialog" aria-modal="true" aria-label="${isSettings ? "账号与系统设置" : isSaved ? "收藏图像" : "相册目录"}"><div class="modal-top"><span>RHINE OPTICS / ${isSettings ? "ACCOUNT & PREFERENCES" : "VISUAL DIRECTORY"}</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>${isSettings ? settingsMarkup() : `<h2>${isSaved ? "SAVED PHOTOS" : "VISUAL CATALOG"}<small>${isSaved ? "收藏的图像档案" : "全部私人影像相册"}</small></h2>${heroCards}<div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="搜索图片名称、编号、分类或备注" aria-label="搜索相册"/><span class="key">ESC</span></div><div class="category-filters">${categories.map((c, i) => `<button data-filter="${escapeHtml(c)}" class="${i === 0 ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><div id="search-results" class="gallery-grid"></div><div class="modal-bottom"><span id="result-count"></span><span>LOCAL PRIVATE VAULT <i>●</i> ${biliAccount.loggedIn ? "BILIBILI LINKED" : "OFFLINE READY"}</span></div>`}</section></div>`;
+    `<div class="modal-backdrop"><section class="terminal-modal ${isSettings ? "settings-modal" : "gallery-modal"}" role="dialog" aria-modal="true" aria-label="${isSettings ? "账号与系统设置" : isSaved ? "收藏图像" : "相册目录"}"><div class="modal-top"><span>RHINE OPTICS / ${isSettings ? "ACCOUNT & PREFERENCES" : "VISUAL DIRECTORY"}</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>${isSettings ? settingsMarkup() : `<h2>${isSaved ? "SAVED PHOTOS" : "VISUAL CATALOG"}<small>${isSaved ? "收藏的图像档案" : "全部私人影像相册"}</small></h2>${heroCards}<div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="搜索图片名称、编号、分类或备注" aria-label="搜索相册"/><span class="key">ESC</span></div><div class="gallery-filter-bar"><div class="category-filters">${categories.map((c) => `<button data-filter="${escapeHtml(c)}" class="${c === filter ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><button type="button" id="bulk-toggle-btn" class="bulk-toggle-btn ${bulkMode ? "active" : ""}" data-bulk-action="toggle">${bulkMode ? "完成管理" : "批量管理"}</button></div><div id="gallery-bulk-bar" class="gallery-bulk-bar" ${bulkMode ? "" : "hidden"}></div><div id="search-results" class="gallery-grid"></div><div class="modal-bottom"><span id="result-count"></span><span>LOCAL PRIVATE VAULT <i>●</i> ${biliAccount.loggedIn ? "BILIBILI LINKED" : "OFFLINE READY"}</span></div>`}</section></div>`;
   const backdrop = $(".modal-backdrop");
   backdrop.hidden = true;
   modalTransition = new SurfaceTransition(backdrop, $(".terminal-modal"));
@@ -918,8 +933,8 @@ function renderModal() {
       if (e.target === e.currentTarget) closeModal();
     });
 }
-function renderResults() {
-  const results = records
+function getFilteredGalleryRecords() {
+  return records
     .map((r, i) => ({ r, i }))
     .filter(
       ({ r }) =>
@@ -929,17 +944,46 @@ function renderResults() {
           .toLowerCase()
           .includes(searchQuery.toLowerCase()),
     );
+}
+function syncBulkBar() {
+  const bar = document.getElementById("gallery-bulk-bar");
+  const toggleBtn = document.getElementById("bulk-toggle-btn");
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("active", bulkMode);
+    toggleBtn.textContent = bulkMode ? "完成管理" : "批量管理";
+  }
+  if (!bar) return;
+  bar.hidden = !bulkMode;
+  if (!bulkMode) return;
+  const n = bulkSelected.size;
+  bar.innerHTML = `
+    <span class="bulk-count">已选 ${n} 项</span>
+    <button type="button" data-bulk-action="select-all">全选当前</button>
+    <button type="button" data-bulk-action="clear">取消全选</button>
+    <select id="bulk-target-cat" aria-label="目标分类">${archiveColumns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select>
+    <button type="button" data-bulk-action="move">移动分类</button>
+    <button type="button" data-bulk-action="fav">批量收藏</button>
+    <button type="button" class="bulk-danger" data-bulk-action="delete">批量删除 (${n})</button>
+  `;
+}
+function renderResults() {
+  const results = getFilteredGalleryRecords();
   const grid = $("#search-results");
   grid.innerHTML = results.length
     ? results
-        .map(
-          ({ r, i }) =>
-            `<article class="gallery-card" data-result="${i}"><div class="gallery-thumb-wrap"><img data-photo-src="${escapeHtml(r.source)}" src="${r.source.startsWith("data:") ? escapeHtml(r.source) : ""}" alt="${escapeHtml(r.title)}" loading="lazy" /><span class="gallery-badge">${escapeHtml(r.id)} · ${escapeHtml(r.format)}</span></div><div class="gallery-card-meta"><div class="gallery-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div><div class="gallery-card-sub"><span>${escapeHtml(r.category)}</span><button type="button" class="gallery-card-copy" data-grid-copy="${i}">复制直链</button></div></div></article>`,
-        )
+        .map(({ r, i }) => {
+          const isFav = saved.has(r.id);
+          const isSel = bulkSelected.has(r.id);
+          const cornerControls = bulkMode
+            ? `<div class="gallery-card-actions"><span class="gallery-bulk-check">${isSel ? "✓" : ""}</span></div>`
+            : `<div class="gallery-card-actions"><button type="button" class="gallery-card-icon ${isFav ? "is-saved" : ""}" data-grid-fav="${escapeHtml(r.id)}" title="${isFav ? "取消收藏" : "收藏图像"}" aria-label="${isFav ? "取消收藏" : "收藏图像"}">${isFav ? "★" : "☆"}</button><button type="button" class="gallery-card-icon is-del" data-grid-del="${escapeHtml(r.id)}" title="删除此图像档案" aria-label="删除此图像档案">×</button></div>`;
+          return `<article class="gallery-card ${bulkMode && isSel ? "bulk-selected" : ""}" data-result="${i}" data-record-id="${escapeHtml(r.id)}"><div class="gallery-thumb-wrap"><img data-photo-src="${escapeHtml(r.source)}" src="${r.source.startsWith("data:") ? escapeHtml(r.source) : ""}" alt="${escapeHtml(r.title)}" loading="lazy" /><span class="gallery-badge">${escapeHtml(r.id)} · ${escapeHtml(r.format)}</span>${cornerControls}</div><div class="gallery-card-meta"><div class="gallery-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div><div class="gallery-card-sub"><span>${escapeHtml(r.category)}</span><button type="button" class="gallery-card-copy" data-grid-copy="${i}">复制直链</button></div></div></article>`;
+        })
         .join("")
-    : `<div class="empty-results" style="grid-column:1/-1"><span>∅</span><strong>${modal === "saved" && !searchQuery ? "尚无收藏图像" : "没有匹配的图像档案"}</strong><p>${modal === "saved" && !searchQuery ? "在图像详情页点击「收藏图像」即可保存在此处。" : "试试其他关键词，或点击上方上传新图像。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部相册 →" : "重置筛选 →"}</button></div>`;
+    : `<div class="empty-results" style="grid-column:1/-1"><span>∅</span><strong>${modal === "saved" && !searchQuery ? "尚无收藏图像" : "没有匹配的图像档案"}</strong><p>${modal === "saved" && !searchQuery ? "在图像卡片右上角点击「☆」即可收藏在此处。" : "试试其他关键词，或点击上方上传新图像。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部相册 →" : "重置筛选 →"}</button></div>`;
   $("#result-count").textContent =
     `${String(results.length).padStart(2, "0")} SPECIMENS FOUND`;
+  syncBulkBar();
   void hydrateGalleryThumbnails(grid);
 }
 function updateQualitySummary() {
@@ -961,7 +1005,7 @@ function motionPreferenceNoteMarkup() {
   return `<div id="motion-preference-note" class="motion-preference-note"><p>${motionSummary(prefs.motion)}</p><span>预设：${preset === "full" ? "完整动画" : preset === "reduced" ? "减少动画" : "自定义"} · 选择会保存在本机</span>${allEnabled ? "" : '<button data-action="enable-motion">启用完整动画并重播 ↻</button>'}</div>`;
 }
 function settingsMarkup() {
-  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>⌘O</kbd> 上传 <kbd>⌘V</kbd> 贴图 <kbd>/</kbd>/<kbd>⌘K</kbd> 目录 <kbd>⌘,</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1.4 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
+  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}${renderColumnSettingsMarkup()}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>⌘O</kbd> 上传 <kbd>⌘V</kbd> 贴图 <kbd>/</kbd>/<kbd>⌘K</kbd> 目录 <kbd>⌘,</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1.5 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
 }
 
 document.addEventListener("input", (e) => {
@@ -1063,7 +1107,7 @@ document.addEventListener("change", (e) => {
 
 async function handleAlbumFiles(files: FileList | File[]) {
   const currentCat =
-    archiveColumns[fileLocation(selected).lane] ?? ALBUM_COLUMNS[0];
+    archiveColumns[fileLocation(selected).lane] ?? archiveColumns[0];
   const added = await ingestUploadedFiles(files, currentCat, notify);
   if (added.length > 0) {
     closeModal(() => {
@@ -1105,6 +1149,140 @@ document.addEventListener("click", (e) => {
   if (modalClosing) return;
 
   const target = e.target as Element;
+  const colBtn = target.closest<HTMLElement>("[data-col-action]");
+  if (colBtn) {
+    e.stopPropagation();
+    const act = colBtn.dataset.colAction;
+    if (act === "save") {
+      const inputs = Array.from(
+        document.querySelectorAll<HTMLInputElement>("[data-col-input]"),
+      );
+      const nextNames = inputs.map((el) => el.value.trim());
+      if (!renameArchiveColumns(nextNames)) {
+        notify("分类名称不能重复或为空，请检查后重试");
+        return;
+      }
+      filter = "全部档案";
+      void savePersistedAlbum(records);
+      updateSelection();
+      notify("已保存自定义相册分类名称");
+      if (modal === "settings") renderModal();
+    } else if (act === "reset") {
+      resetArchiveColumns();
+      filter = "全部档案";
+      void savePersistedAlbum(records);
+      updateSelection();
+      notify("已恢复默认相册分类名称");
+      if (modal === "settings") renderModal();
+    }
+    return;
+  }
+
+  const bulkBtn = target.closest<HTMLElement>("[data-bulk-action]");
+  if (bulkBtn) {
+    e.stopPropagation();
+    const act = bulkBtn.dataset.bulkAction;
+    if (act === "toggle") {
+      bulkMode = !bulkMode;
+      bulkSelected.clear();
+      renderResults();
+    } else if (act === "select-all") {
+      for (const { r } of getFilteredGalleryRecords()) bulkSelected.add(r.id);
+      renderResults();
+    } else if (act === "clear") {
+      bulkSelected.clear();
+      renderResults();
+    } else if (act === "move") {
+      if (bulkSelected.size === 0) {
+        notify("请先点选要移动的图片");
+        return;
+      }
+      const catEl = document.getElementById("bulk-target-cat") as HTMLSelectElement | null;
+      const targetCat = catEl?.value ?? archiveColumns[0];
+      const moved = movePhotoRecordsBatch(bulkSelected, targetCat);
+      void savePersistedAlbum(records);
+      updateSelection();
+      bulkSelected.clear();
+      renderResults();
+      notify(`已将 ${moved} 张图像移动至「${targetCat}」`);
+    } else if (act === "fav") {
+      if (bulkSelected.size === 0) {
+        notify("请先点选要收藏的图片");
+        return;
+      }
+      for (const id of bulkSelected) saved.add(id);
+      try {
+        localStorage.setItem("rhine-saved", JSON.stringify([...saved]));
+      } catch {}
+      $("#saved-count").textContent = String(saved.size).padStart(2, "0");
+      notify(`已批量收藏 ${bulkSelected.size} 张图像`);
+      bulkSelected.clear();
+      renderResults();
+    } else if (act === "delete") {
+      if (bulkSelected.size === 0) {
+        notify("请先点选要删除的图片");
+        return;
+      }
+      const count = bulkSelected.size;
+      for (const id of bulkSelected) saved.delete(id);
+      const removedUrls = removePhotoRecordsBatch(bulkSelected);
+      bulkSelected.clear();
+      try {
+        localStorage.setItem("rhine-saved", JSON.stringify([...saved]));
+      } catch {}
+      $("#saved-count").textContent = String(saved.size).padStart(2, "0");
+      void savePersistedAlbum(records);
+      void deleteCachedImages(removedUrls);
+      select(Math.min(selected, records.length - 1));
+      scene?.refreshSelectedPhoto(selected);
+      renderResults();
+      notify(`已删除 ${count} 张图像并清理本机缓存`);
+    }
+    return;
+  }
+
+  const gridFavBtn = target.closest<HTMLElement>("[data-grid-fav]");
+  if (gridFavBtn) {
+    e.stopPropagation();
+    const id = gridFavBtn.dataset.gridFav!;
+    if (saved.has(id)) {
+      saved.delete(id);
+      notify("已取消收藏");
+    } else {
+      saved.add(id);
+      notify("已加入收藏夹");
+    }
+    try {
+      localStorage.setItem("rhine-saved", JSON.stringify([...saved]));
+    } catch {}
+    $("#saved-count").textContent = String(saved.size).padStart(2, "0");
+    audio.play("confirm");
+    renderResults();
+    return;
+  }
+
+  const gridDelBtn = target.closest<HTMLElement>("[data-grid-del]");
+  if (gridDelBtn) {
+    e.stopPropagation();
+    const id = gridDelBtn.dataset.gridDel!;
+    const rec = records.find((r) => r.id === id);
+    if (!rec) return;
+    removePhotoRecord(id);
+    saved.delete(id);
+    bulkSelected.delete(id);
+    try {
+      localStorage.setItem("rhine-saved", JSON.stringify([...saved]));
+    } catch {}
+    $("#saved-count").textContent = String(saved.size).padStart(2, "0");
+    void savePersistedAlbum(records);
+    void deleteCachedImages([rec.source]);
+    select(Math.min(selected, records.length - 1));
+    scene?.refreshSelectedPhoto(selected);
+    renderResults();
+    notify(`已移除 ${rec.title} 并清理本机缓存`);
+    return;
+  }
+
   const gridCopyBtn = target.closest<HTMLElement>("[data-grid-copy]");
   if (gridCopyBtn) {
     e.stopPropagation();
@@ -1117,6 +1295,15 @@ document.addEventListener("click", (e) => {
 
   const galleryCard = target.closest<HTMLElement>("[data-result]");
   if (galleryCard) {
+    if (bulkMode) {
+      const id = galleryCard.dataset.recordId;
+      if (id) {
+        if (bulkSelected.has(id)) bulkSelected.delete(id);
+        else bulkSelected.add(id);
+        renderResults();
+      }
+      return;
+    }
     const index = Number(galleryCard.dataset.result);
     closeModal(() => {
       select(index);
@@ -1254,10 +1441,15 @@ document.addEventListener("click", (e) => {
     if (!rec) return;
     removePhotoRecord(rec.id);
     saved.delete(rec.id);
+    try {
+      localStorage.setItem("rhine-saved", JSON.stringify([...saved]));
+    } catch {}
+    $("#saved-count").textContent = String(saved.size).padStart(2, "0");
     void savePersistedAlbum(records);
+    void deleteCachedImages([rec.source]);
     select(Math.min(selected, records.length - 1));
     scene?.refreshSelectedPhoto(selected);
-    notify(`已从本机相册移除 ${rec.title}`);
+    notify(`已从本机相册移除 ${rec.title} 并清理缓存`);
     return;
   }
   if (action === "toggle-three") {

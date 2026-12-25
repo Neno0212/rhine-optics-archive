@@ -142,3 +142,23 @@ pub fn cache_load_image(app: &AppHandle, url: &str) -> Option<(String, Vec<u8>)>
         .unwrap_or_else(|| "image/webp".to_string());
     Some((mime, bytes))
 }
+
+pub fn cache_delete_images(app: &AppHandle, urls: &[String]) -> usize {
+    let Ok(dir) = cache_dir(app) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for url in urls {
+        if url.is_empty() || url.starts_with("data:") {
+            continue;
+        }
+        let key = cache_key(url);
+        let bin = dir.join(format!("{key}.bin"));
+        let mime = dir.join(format!("{key}.mime"));
+        if bin.exists() && fs::remove_file(&bin).is_ok() {
+            removed += 1;
+        }
+        let _ = fs::remove_file(&mime);
+    }
+    removed
+}
