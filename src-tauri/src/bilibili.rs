@@ -291,62 +291,90 @@ pub async fn bili_upload_image(
     let auth = load_auth(&app)?.ok_or("尚未登录 B 站账号，请先在设置中扫码登录")?;
     let client = build_client()?;
 
-    // 1. Primary: Bilibili Column / Article permanent image endpoint (/bfs/article/...)
-    // Unlike /bfs/new_dyn/ drafts, /bfs/article/ images are NOT auto-deleted when unposted.
-    let mut primary_url: Option<String> = None;
-    let is_gif = mime.eq_ignore_ascii_case("image/gif") || filename.to_lowercase().ends_with(".gif");
+    let mut last_err = String::new();
+
+    // 1. Primary: POST https://member.bilibili.com/x/vu/web/cover/up (-> /bfs/archive/, permanent!)
+    // Both /x/dynamic/feed/draw/upload_bfs and /x/article/creative/article/upcover now store
+    // unreferenced images under /bfs/new_dyn/ and auto-delete them (NoSuchKey) after ~1 hour.
+    // The video cover endpoint stores under /bfs/archive/ which persists long-term.
+    let is_gif =
+        mime.eq_ignore_ascii_case("image/gif") || filename.to_lowercase().ends_with(".gif");
     if !is_gif {
         let cover_data_url = format!("data:{mime};base64,{}", BASE64.encode(&bytes));
-        let mut upcover_form = multipart::Form::new().text("cover", cover_data_url);
-        if !auth.bili_jct.is_empty() {
-            upcover_form = upcover_form.text("csrf", auth.bili_jct.clone());
-        }
-        let mut upcover_headers = HeaderMap::new();
-        upcover_headers.insert(
-            COOKIE,
-            HeaderValue::from_str(&cookie_header(&auth)).map_err(|_| "Cookie 构造失败".to_string())?,
-        );
-        upcover_headers.insert(REFERER, HeaderValue::from_static("https://member.bilibili.com/"));
-        upcover_headers.insert(ORIGIN, HeaderValue::from_static("https://member.bilibili.com"));
-        upcover_headers.insert(USER_AGENT, HeaderValue::from_static(UA));
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("csrf", &auth.bili_jct)
+            .append_pair("cover", &cover_data_url)
+            .finish();
 
-        if let Ok(resp) = client
-            .post("https://api.bilibili.com/x/article/creative/article/upcover")
-            .headers(upcover_headers)
-            .multipart(upcover_form)
+        let mut cover_headers = HeaderMap::new();
+        cover_headers.insert(
+            COOKIE,
+            HeaderValue::from_str(&cookie_header(&auth))
+                .map_err(|_| "Cookie 构造失败".to_string())?,
+        );
+        cover_headers.insert(
+            ORIGIN,
+            HeaderValue::from_static("https://member.bilibili.com"),
+        );
+        cover_headers.insert(
+            REFERER,
+            HeaderValue::from_static("https://member.bilibili.com/"),
+        );
+        cover_headers.insert(USER_AGENT, HeaderValue::from_static(UA));
+        cover_headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+
+        match client
+            .post("https://member.bilibili.com/x/vu/web/cover/up")
+            .headers(cover_headers)
+            .body(body)
             .send()
             .await
         {
-            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                if json["code"].as_i64() == Some(0) {
-                    if let Some(raw_url) = json["data"]["url"].as_str() {
-                        if !raw_url.is_empty() {
-                            primary_url = Some(raw_url.replacen("http://", "https://", 1));
+            Ok(resp) => match resp.json::<serde_json::Value>().await {
+                Ok(json) => {
+                    let code = json["code"].as_i64().unwrap_or(-1);
+                    if code == 0 {
+                        if let Some(raw_url) = json["data"]["url"].as_str() {
+                            if !raw_url.is_empty() {
+                                let https_url = raw_url.replacen("http://", "https://", 1);
+                                crate::storage::cache_save_image(&app, &https_url, &mime, &bytes);
+                                return Ok(UploadImageDto {
+                                    url: https_url,
+                                    width: 0,
+                                    height: 0,
+                                });
+                            }
                         }
+                        last_err = "cover/up 未返回图片链接".to_string();
+                    } else if code == -101 || code == -111 {
+                        return Err(
+                            "B 站登录态已过期或 CSRF 失效，请在设置中重新扫码登录".to_string()
+                        );
+                    } else {
+                        last_err = format!(
+                            "cover/up (code {code}): {}",
+                            json["message"].as_str().unwrap_or("上传被拒绝")
+                        );
                     }
                 }
-            }
+                Err(e) => last_err = format!("解析 cover/up 响应失败: {e}"),
+            },
+            Err(e) => last_err = format!("请求 cover/up 失败: {e}"),
         }
     }
 
-    if let Some(https_url) = primary_url {
-        crate::storage::cache_save_image(&app, &https_url, &mime, &bytes);
-        return Ok(UploadImageDto {
-            url: https_url,
-            width: 0,
-            height: 0,
-        });
-    }
-
-    // 2. Fallback: upload_bfs with category=daily (omit biz=new_dyn to avoid draft GC)
+    // 2. Fallback (and GIF primary): POST https://api.bilibili.com/x/upload/web/image (bucket=openplatform)
     let file_part = multipart::Part::bytes(bytes.clone())
         .file_name(filename)
         .mime_str(&mime)
         .map_err(|e| format!("构建图片表单失败: {e}"))?;
 
     let mut form = multipart::Form::new()
-        .part("file_up", file_part)
-        .text("category", "daily");
+        .text("bucket", "openplatform")
+        .part("file", file_part);
 
     if !auth.bili_jct.is_empty() {
         form = form.text("csrf", auth.bili_jct.clone());
@@ -357,17 +385,23 @@ pub async fn bili_upload_image(
         COOKIE,
         HeaderValue::from_str(&cookie_header(&auth)).map_err(|_| "Cookie 构造失败".to_string())?,
     );
-    headers.insert(REFERER, HeaderValue::from_static("https://t.bilibili.com/"));
-    headers.insert(ORIGIN, HeaderValue::from_static("https://t.bilibili.com"));
+    headers.insert(
+        REFERER,
+        HeaderValue::from_static("https://www.bilibili.com/"),
+    );
+    headers.insert(
+        ORIGIN,
+        HeaderValue::from_static("https://www.bilibili.com"),
+    );
     headers.insert(USER_AGENT, HeaderValue::from_static(UA));
 
     let resp = client
-        .post("https://api.bilibili.com/x/dynamic/feed/draw/upload_bfs")
+        .post("https://api.bilibili.com/x/upload/web/image")
         .headers(headers)
         .multipart(form)
         .send()
         .await
-        .map_err(|e| format!("上传至 B 站网络失败: {e}"))?;
+        .map_err(|e| format!("上传至 B 站网络失败: {e} ({last_err})"))?;
 
     let json: serde_json::Value = resp
         .json()
@@ -380,22 +414,28 @@ pub async fn bili_upload_image(
         if code == -101 || code == -111 {
             return Err("B 站登录态已过期或 CSRF 失效，请在设置中重新扫码登录".to_string());
         }
-        return Err(format!("B 站上传失败 (code {code}): {msg}"));
+        return Err(format!(
+            "B 站上传失败 (code {code}): {msg}{}",
+            if last_err.is_empty() {
+                String::new()
+            } else {
+                format!(" | 主通道: {last_err}")
+            }
+        ));
     }
 
-    let raw_url = json["data"]["image_url"]
+    let raw_url = json["data"]["location"]
         .as_str()
+        .or_else(|| json["data"]["url"].as_str())
         .ok_or("B 站未返回图片直链")?;
     let https_url = raw_url.replacen("http://", "https://", 1);
-    let width = json["data"]["image_width"].as_u64().unwrap_or(0) as u32;
-    let height = json["data"]["image_height"].as_u64().unwrap_or(0) as u32;
 
     crate::storage::cache_save_image(&app, &https_url, &mime, &bytes);
 
     Ok(UploadImageDto {
         url: https_url,
-        width,
-        height,
+        width: 0,
+        height: 0,
     })
 }
 
