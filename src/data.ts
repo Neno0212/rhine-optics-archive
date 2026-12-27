@@ -155,7 +155,21 @@ export function movePhotoRecordsBatch(ids: Set<string>, targetCategory: string):
 
 export function updatePhotoRecord(
   id: string,
-  patch: Partial<Pick<PhotoRecord, "title" | "category" | "abstract" | "tags">>,
+  patch: Partial<
+    Pick<
+      PhotoRecord,
+      | "title"
+      | "category"
+      | "abstract"
+      | "tags"
+      | "ocrText"
+      | "palette"
+      | "colorTone"
+      | "dhash"
+      | "aiAnalyzed"
+      | "findings"
+    >
+  >,
 ): PhotoRecord | null {
   const rec = records.find((r) => r.id === id);
   if (!rec) return null;
@@ -168,5 +182,11 @@ export function updatePhotoRecord(
   }
   if (patch.abstract !== undefined) rec.abstract = patch.abstract;
   if (patch.tags !== undefined) rec.tags = patch.tags;
+  if (patch.ocrText !== undefined) rec.ocrText = patch.ocrText;
+  if (patch.palette !== undefined) rec.palette = patch.palette;
+  if (patch.colorTone !== undefined) rec.colorTone = patch.colorTone;
+  if (patch.dhash !== undefined) rec.dhash = patch.dhash;
+  if (patch.aiAnalyzed !== undefined) rec.aiAnalyzed = patch.aiAnalyzed;
+  if (patch.findings !== undefined) rec.findings = patch.findings;
   return rec;
 }

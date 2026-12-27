@@ -77,22 +77,35 @@ import {
   isTauriDesktop,
   loadPersistedAlbum,
 } from "./album-bridge";
-import { type BiliAccount } from "./album-types";
 import {
+  type AiConfig,
+  type AiProviderId,
+  type BiliAccount,
+  type ColorTone,
+} from "./album-types";
+import { COLOR_TONES } from "./optical-analysis";
+import {
+  AI_PROVIDER_PRESETS,
+  analyzeExistingRecord,
   buildLinkFormats,
   copyToClipboard,
   exportAlbumBackup,
+  getAiConfig,
   getBiliAccount,
   hydrateGalleryThumbnails,
   importAlbumBackup,
   ingestUploadedFiles,
+  initAiConfig,
+  listAiModels,
   logoutBili,
   openLocalDataDir,
   removePhotoRecord,
+  renderAiSettingsMarkup,
   renderBiliSettingsMarkup,
   renderColumnSettingsMarkup,
   saveBiliCookie,
   savePersistedAlbum,
+  setAiConfig,
   setConvertWebp,
   setProxyPrefix,
   startBiliQrFlow,
@@ -180,6 +193,9 @@ let modal: "search" | "saved" | "settings" | null = null,
   filter = "全部档案";
 let bulkMode = false;
 const bulkSelected = new Set<string>();
+let colorFilter: ColorTone | "all" = "all";
+let tagFilter = "";
+let cachedAiModels: string[] = [];
 let activeTab = "overview";
 const reviewParams = new URLSearchParams(location.search);
 if (filmEnabled) {
@@ -770,7 +786,29 @@ function renderDetail() {
 }
 function overview() {
   const r = records[selected] ?? records[0];
-  return `<div class="panel-label">NOTES / 图像备注</div><p>${escapeHtml(r.abstract)}</p><ol class="research-notes">${r.findings.map((f, i) => `<li><span>${String(i + 1).padStart(2, "0")}</span>${escapeHtml(f)}</li>`).join("")}</ol>`;
+  const swatches = (r.palette ?? [])
+    .map(
+      (hex) =>
+        `<button type="button" class="spectrum-swatch" data-copy-hex="${escapeHtml(hex)}" title="点击复制色值 ${escapeHtml(hex)}"><i style="background:${escapeHtml(hex)}"></i><span>${escapeHtml(hex)}</span></button>`,
+    )
+    .join("");
+  const tagChips = (r.tags ?? [])
+    .map((t) => `<span class="detail-tag-chip">${escapeHtml(t)}</span>`)
+    .join("");
+  const ocrBlock = r.ocrText
+    ? `<div class="detail-ocr"><div class="panel-label">OCR TEXT / 图内识别文字</div><p>${escapeHtml(r.ocrText)}</p></div>`
+    : "";
+  return `
+    <div class="panel-label">NOTES / 图像备注</div>
+    <p>${escapeHtml(r.abstract)}</p>
+    <div class="detail-spectrum-row">
+      <div class="detail-spectrum">${swatches || '<span class="detail-spectrum-empty">点击右侧提取本地光谱与指纹</span>'}</div>
+      <button type="button" class="detail-ai-btn" data-action="ai-analyze-current">✦ ${r.aiAnalyzed ? "重新 AI 解析" : "AI 解析与分轨"}</button>
+    </div>
+    ${tagChips ? `<div class="detail-tags">${tagChips}</div>` : ""}
+    ${ocrBlock}
+    <ol class="research-notes">${r.findings.map((f, i) => `<li><span>${String(i + 1).padStart(2, "0")}</span>${escapeHtml(f)}</li>`).join("")}</ol>
+  `;
 }
 function linksTabMarkup() {
   const r = records[selected] ?? records[0];
@@ -792,6 +830,7 @@ function editTabMarkup() {
     <form class="photo-edit-form" id="photo-edit-form">
       <label>图像标题<input id="edit-photo-title" type="text" value="${escapeHtml(r.title)}" /></label>
       <label>所属相册列<select id="edit-photo-category">${archiveColumns.map((c) => `<option value="${escapeHtml(c)}" ${c === r.category ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}</select></label>
+      <label>分类标签（逗号分隔）<input id="edit-photo-tags" type="text" value="${escapeHtml((r.tags ?? []).join(", "))}" placeholder="例如：插画, 赛博, 壁纸" /></label>
       <label>备注说明<textarea id="edit-photo-note" rows="2">${escapeHtml(r.abstract)}</textarea></label>
       <div class="photo-edit-actions">
         <button type="submit" class="btn-save">保存修改</button>
@@ -851,6 +890,8 @@ function openModal(kind: NonNullable<typeof modal>) {
   modal = kind;
   searchQuery = "";
   filter = "全部档案";
+  colorFilter = "all";
+  tagFilter = "";
   audio.play("page-open");
   renderModal();
 }
@@ -910,8 +951,10 @@ function renderModal() {
         </div>
       </div>`;
 
+  const colorBar = `<div class="gallery-color-bar"><div class="color-filter-group">${COLOR_TONES.map((t) => `<button type="button" class="color-filter-btn ${colorFilter === t.id ? "active" : ""}" data-color-filter="${t.id}" title="按色系筛选：${escapeHtml(t.label)}"><i class="color-filter-dot" style="background:${t.swatch}"></i><span>${escapeHtml(t.label)}</span></button>`).join("")}</div><span id="active-tag-pill-slot">${tagFilter ? `<button type="button" class="active-tag-pill" data-clear-tag-filter title="清除标签筛选">#${escapeHtml(tagFilter)} ×</button>` : ""}</span></div>`;
+
   $("#modal-root").innerHTML =
-    `<div class="modal-backdrop"><section class="terminal-modal ${isSettings ? "settings-modal" : "gallery-modal"}" role="dialog" aria-modal="true" aria-label="${isSettings ? "账号与系统设置" : isSaved ? "收藏图像" : "相册目录"}"><div class="modal-top"><span>RHINE OPTICS / ${isSettings ? "ACCOUNT & PREFERENCES" : "VISUAL DIRECTORY"}</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>${isSettings ? settingsMarkup() : `<h2>${isSaved ? "SAVED PHOTOS" : "VISUAL CATALOG"}<small>${isSaved ? "收藏的图像档案" : "全部私人影像相册"}</small></h2>${heroCards}<div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="搜索图片名称、编号、分类或备注" aria-label="搜索相册"/><span class="key">ESC</span></div><div class="gallery-filter-bar"><div class="category-filters">${categories.map((c) => `<button data-filter="${escapeHtml(c)}" class="${c === filter ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><button type="button" id="bulk-toggle-btn" class="bulk-toggle-btn ${bulkMode ? "active" : ""}" data-bulk-action="toggle">${bulkMode ? "完成管理" : "批量管理"}</button></div><div id="gallery-bulk-bar" class="gallery-bulk-bar" ${bulkMode ? "" : "hidden"}></div><div id="search-results" class="gallery-grid"></div><div class="modal-bottom"><span id="result-count"></span><span>LOCAL PRIVATE VAULT <i>●</i> ${biliAccount.loggedIn ? "BILIBILI LINKED" : "OFFLINE READY"}</span></div>`}</section></div>`;
+    `<div class="modal-backdrop"><section class="terminal-modal ${isSettings ? "settings-modal" : "gallery-modal"}" role="dialog" aria-modal="true" aria-label="${isSettings ? "账号与系统设置" : isSaved ? "收藏图像" : "相册目录"}"><div class="modal-top"><span>RHINE OPTICS / ${isSettings ? "ACCOUNT & PREFERENCES" : "VISUAL DIRECTORY"}</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>${isSettings ? settingsMarkup() : `<h2>${isSaved ? "SAVED PHOTOS" : "VISUAL CATALOG"}<small>${isSaved ? "收藏的图像档案" : "全部私人影像相册"}</small></h2>${heroCards}<div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="搜索图片名称、编号、标签、OCR 文字或备注" aria-label="搜索相册"/><span class="key">ESC</span></div><div class="gallery-filter-bar"><div class="category-filters">${categories.map((c) => `<button data-filter="${escapeHtml(c)}" class="${c === filter ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><button type="button" id="bulk-toggle-btn" class="bulk-toggle-btn ${bulkMode ? "active" : ""}" data-bulk-action="toggle">${bulkMode ? "完成管理" : "批量管理"}</button></div>${colorBar}<div id="gallery-bulk-bar" class="gallery-bulk-bar" ${bulkMode ? "" : "hidden"}></div><div id="search-results" class="gallery-grid"></div><div class="modal-bottom"><span id="result-count"></span><span>LOCAL PRIVATE VAULT <i>●</i> ${biliAccount.loggedIn ? "BILIBILI LINKED" : "OFFLINE READY"}</span></div>`}</section></div>`;
   const backdrop = $(".modal-backdrop");
   backdrop.hidden = true;
   modalTransition = new SurfaceTransition(backdrop, $(".terminal-modal"));
@@ -934,15 +977,18 @@ function renderModal() {
     });
 }
 function getFilteredGalleryRecords() {
+  const q = searchQuery.toLowerCase();
   return records
     .map((r, i) => ({ r, i }))
     .filter(
       ({ r }) =>
         (modal !== "saved" || saved.has(r.id)) &&
         (filter === "全部档案" || r.category === filter) &&
-        `${r.id} ${r.title} ${r.en} ${r.category} ${r.abstract} ${r.tags.join(" ")}`
+        (colorFilter === "all" || r.colorTone === colorFilter) &&
+        (!tagFilter || (r.tags ?? []).includes(tagFilter)) &&
+        `${r.id} ${r.title} ${r.en} ${r.category} ${r.abstract} ${(r.tags ?? []).join(" ")} ${r.ocrText ?? ""}`
           .toLowerCase()
-          .includes(searchQuery.toLowerCase()),
+          .includes(q),
     );
 }
 function syncBulkBar() {
@@ -963,12 +1009,19 @@ function syncBulkBar() {
     <select id="bulk-target-cat" aria-label="目标分类">${archiveColumns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select>
     <button type="button" data-bulk-action="move">移动分类</button>
     <button type="button" data-bulk-action="fav">批量收藏</button>
+    <button type="button" data-bulk-action="ai-analyze">✦ 批量 AI 解析</button>
     <button type="button" class="bulk-danger" data-bulk-action="delete">批量删除 (${n})</button>
   `;
 }
 function renderResults() {
   const results = getFilteredGalleryRecords();
   const grid = $("#search-results");
+  const tagSlot = document.getElementById("active-tag-pill-slot");
+  if (tagSlot) {
+    tagSlot.innerHTML = tagFilter
+      ? `<button type="button" class="active-tag-pill" data-clear-tag-filter title="清除标签筛选">#${escapeHtml(tagFilter)} ×</button>`
+      : "";
+  }
   grid.innerHTML = results.length
     ? results
         .map(({ r, i }) => {
@@ -977,10 +1030,27 @@ function renderResults() {
           const cornerControls = bulkMode
             ? `<div class="gallery-card-actions"><span class="gallery-bulk-check">${isSel ? "✓" : ""}</span></div>`
             : `<div class="gallery-card-actions"><button type="button" class="gallery-card-icon ${isFav ? "is-saved" : ""}" data-grid-fav="${escapeHtml(r.id)}" title="${isFav ? "取消收藏" : "收藏图像"}" aria-label="${isFav ? "取消收藏" : "收藏图像"}">${isFav ? "★" : "☆"}</button><button type="button" class="gallery-card-icon is-del" data-grid-del="${escapeHtml(r.id)}" title="删除此图像档案" aria-label="删除此图像档案">×</button></div>`;
-          return `<article class="gallery-card ${bulkMode && isSel ? "bulk-selected" : ""}" data-result="${i}" data-record-id="${escapeHtml(r.id)}"><div class="gallery-thumb-wrap"><img data-photo-src="${escapeHtml(r.source)}" src="${r.source.startsWith("data:") ? escapeHtml(r.source) : ""}" alt="${escapeHtml(r.title)}" loading="lazy" /><span class="gallery-badge">${escapeHtml(r.id)} · ${escapeHtml(r.format)}</span>${cornerControls}</div><div class="gallery-card-meta"><div class="gallery-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div><div class="gallery-card-sub"><span>${escapeHtml(r.category)}</span><button type="button" class="gallery-card-copy" data-grid-copy="${i}">复制直链</button></div></div></article>`;
+          const spectrumBar =
+            r.palette && r.palette.length > 0
+              ? `<div class="gallery-spectrum-bar" aria-hidden="true">${r.palette
+                  .slice(0, 3)
+                  .map((hex) => `<i style="background:${escapeHtml(hex)}"></i>`)
+                  .join("")}</div>`
+              : "";
+          const tagPills =
+            r.tags && r.tags.length > 0
+              ? `<div class="gallery-card-tags">${r.tags
+                  .slice(0, 2)
+                  .map(
+                    (t) =>
+                      `<button type="button" class="gallery-tag-chip ${tagFilter === t ? "active" : ""}" data-tag-filter="${escapeHtml(t)}" title="按标签筛选：${escapeHtml(t)}">${escapeHtml(t)}</button>`,
+                  )
+                  .join("")}</div>`
+              : "";
+          return `<article class="gallery-card ${bulkMode && isSel ? "bulk-selected" : ""}" data-result="${i}" data-record-id="${escapeHtml(r.id)}"><div class="gallery-thumb-wrap"><img data-photo-src="${escapeHtml(r.source)}" src="${r.source.startsWith("data:") ? escapeHtml(r.source) : ""}" alt="${escapeHtml(r.title)}" loading="lazy" /><span class="gallery-badge">${escapeHtml(r.id)} · ${escapeHtml(r.format)}</span>${cornerControls}${spectrumBar}</div><div class="gallery-card-meta"><div class="gallery-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>${tagPills}<div class="gallery-card-sub"><span>${escapeHtml(r.category)}</span><button type="button" class="gallery-card-copy" data-grid-copy="${i}">复制直链</button></div></div></article>`;
         })
         .join("")
-    : `<div class="empty-results" style="grid-column:1/-1"><span>∅</span><strong>${modal === "saved" && !searchQuery ? "尚无收藏图像" : "没有匹配的图像档案"}</strong><p>${modal === "saved" && !searchQuery ? "在图像卡片右上角点击「☆」即可收藏在此处。" : "试试其他关键词，或点击上方上传新图像。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部相册 →" : "重置筛选 →"}</button></div>`;
+    : `<div class="empty-results" style="grid-column:1/-1"><span>∅</span><strong>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "尚无收藏图像" : "没有匹配的图像档案"}</strong><p>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "在图像卡片右上角点击「☆」即可收藏在此处。" : "试试其他关键词、色系或重置筛选。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部相册 →" : "重置筛选 →"}</button></div>`;
   $("#result-count").textContent =
     `${String(results.length).padStart(2, "0")} SPECIMENS FOUND`;
   syncBulkBar();
@@ -1005,7 +1075,7 @@ function motionPreferenceNoteMarkup() {
   return `<div id="motion-preference-note" class="motion-preference-note"><p>${motionSummary(prefs.motion)}</p><span>预设：${preset === "full" ? "完整动画" : preset === "reduced" ? "减少动画" : "自定义"} · 选择会保存在本机</span>${allEnabled ? "" : '<button data-action="enable-motion">启用完整动画并重播 ↻</button>'}</div>`;
 }
 function settingsMarkup() {
-  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}${renderColumnSettingsMarkup()}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>⌘O</kbd> 上传 <kbd>⌘V</kbd> 贴图 <kbd>/</kbd>/<kbd>⌘K</kbd> 目录 <kbd>⌘,</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1.5 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
+  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}${renderColumnSettingsMarkup()}${renderAiSettingsMarkup(getAiConfig(), cachedAiModels)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>⌘O</kbd> 上传 <kbd>⌘V</kbd> 贴图 <kbd>/</kbd>/<kbd>⌘K</kbd> 目录 <kbd>⌘,</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1.6 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
 }
 
 document.addEventListener("input", (e) => {
@@ -1103,7 +1173,52 @@ document.addEventListener("change", (e) => {
     notify("已更新外部防盗链代理前缀");
     return;
   }
+  if (el.id === "ai-select-provider") {
+    const providerId = el.value as AiProviderId;
+    const preset = AI_PROVIDER_PRESETS[providerId];
+    if (preset) {
+      const baseEl = document.getElementById("ai-input-base-url") as HTMLInputElement | null;
+      const modelEl = document.getElementById("ai-input-model") as HTMLInputElement | null;
+      const keyEl = document.getElementById("ai-input-api-key") as HTMLInputElement | null;
+      const statusEl = document.getElementById("ai-settings-status");
+      if (baseEl) baseEl.value = preset.baseUrl;
+      if (modelEl) modelEl.value = preset.defaultModel;
+      if (keyEl) keyEl.placeholder = preset.keyPlaceholder;
+      if (statusEl) statusEl.textContent = preset.hint;
+    }
+    return;
+  }
+  if (el.id === "ai-select-model" && el.value) {
+    const modelEl = document.getElementById("ai-input-model") as HTMLInputElement | null;
+    if (modelEl) modelEl.value = el.value;
+    return;
+  }
 });
+
+function readAiConfigFromForm(): AiConfig {
+  const prev = getAiConfig();
+  const providerEl = document.getElementById("ai-select-provider") as HTMLSelectElement | null;
+  const baseEl = document.getElementById("ai-input-base-url") as HTMLInputElement | null;
+  const keyEl = document.getElementById("ai-input-api-key") as HTMLInputElement | null;
+  const modelEl = document.getElementById("ai-input-model") as HTMLInputElement | null;
+  const enabledEl = document.getElementById("ai-opt-enabled") as HTMLInputElement | null;
+  const routeEl = document.getElementById("ai-opt-route") as HTMLInputElement | null;
+  const dedupEl = document.getElementById("ai-opt-dedup") as HTMLInputElement | null;
+  const rawProvider = providerEl?.value ?? prev.providerId;
+  const providerId: AiProviderId =
+    rawProvider in AI_PROVIDER_PRESETS
+      ? (rawProvider as AiProviderId)
+      : "custom";
+  return {
+    providerId,
+    baseUrl: baseEl?.value.trim() ?? prev.baseUrl,
+    apiKey: keyEl?.value.trim() ?? prev.apiKey,
+    model: modelEl?.value.trim() ?? prev.model,
+    enabled: enabledEl ? enabledEl.checked : prev.enabled,
+    autoRouteTrack: routeEl ? routeEl.checked : prev.autoRouteTrack,
+    dedupEnabled: dedupEl ? dedupEl.checked : prev.dedupEnabled,
+  };
+}
 
 async function handleAlbumFiles(files: FileList | File[]) {
   const currentCat =
@@ -1126,8 +1241,17 @@ document.addEventListener("submit", (e) => {
   if (!r) return;
   const title = ($("#edit-photo-title") as HTMLInputElement).value.trim() || r.title;
   const category = ($("#edit-photo-category") as HTMLSelectElement).value;
+  const tagsRaw = (document.getElementById("edit-photo-tags") as HTMLInputElement | null)?.value ?? "";
+  const tags = Array.from(
+    new Set(
+      tagsRaw
+        .split(/[,，]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
   const note = ($("#edit-photo-note") as HTMLTextAreaElement).value.trim();
-  updatePhotoRecord(r.id, { title, category, abstract: note });
+  updatePhotoRecord(r.id, { title, category, abstract: note, tags });
   void savePersistedAlbum(records);
   updateSelection();
   scene?.refreshSelectedPhoto(selected);
@@ -1178,6 +1302,115 @@ document.addEventListener("click", (e) => {
     return;
   }
 
+  const aiBtn = target.closest<HTMLElement>("[data-ai-action]");
+  if (aiBtn) {
+    e.stopPropagation();
+    const act = aiBtn.dataset.aiAction;
+    const statusEl = document.getElementById("ai-settings-status");
+    const cfg = readAiConfigFromForm();
+    if (act === "save") {
+      void setAiConfig(cfg)
+        .then(() => {
+          if (statusEl) statusEl.textContent = "已保存 AI 配置至本机 (0600 权限)。";
+          notify("已保存光学 AI 配置");
+          audio.play("confirm");
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (statusEl) statusEl.textContent = `保存失败：${msg}`;
+          notify(`保存 AI 配置失败：${msg}`);
+        });
+    } else if (act === "fetch-models") {
+      if (statusEl) statusEl.textContent = "正在拉取可用模型列表（优先置顶视觉模型）…";
+      void setAiConfig(cfg)
+        .then(() => listAiModels(cfg.baseUrl, cfg.apiKey))
+        .then((models) => {
+          cachedAiModels = models;
+          const scrollPanel = document.querySelector<HTMLElement>(".settings-modal");
+          const prevScroll = scrollPanel?.scrollTop ?? 0;
+          if (modal === "settings") {
+            renderModal();
+            requestAnimationFrame(() => {
+              const nextPanel = document.querySelector<HTMLElement>(".settings-modal");
+              if (nextPanel) nextPanel.scrollTop = prevScroll;
+              const s = document.getElementById("ai-settings-status");
+              if (s) {
+                s.textContent =
+                  models.length > 0
+                    ? `已拉取 ${models.length} 个模型（VL / Vision 视觉模型已置顶）：${models.slice(0, 3).join(" / ")}`
+                    : "接口返回 200，但模型列表为空，请手动输入模型名称。";
+              }
+            });
+          }
+          notify(`已拉取 ${models.length} 个可用模型`);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (statusEl) statusEl.textContent = `拉取模型失败：${msg}`;
+          notify(`拉取模型失败：${msg}`);
+        });
+    } else if (act === "test") {
+      if (statusEl) statusEl.textContent = "正在测试接口连通性与 Key 有效性…";
+      void listAiModels(cfg.baseUrl, cfg.apiKey)
+        .then((models) => {
+          if (models.length > 0) cachedAiModels = models;
+          const msg = `连通成功！共发现 ${models.length} 个模型，当前设定：${cfg.model || "未填写"}`;
+          if (statusEl) statusEl.textContent = msg;
+          notify("光学 AI 接口连通正常");
+          audio.play("confirm");
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (statusEl) statusEl.textContent = `连通失败：${msg}`;
+          notify(`AI 接口测试失败：${msg}`);
+        });
+    }
+    return;
+  }
+
+  const colorBtn = target.closest<HTMLElement>("[data-color-filter]");
+  if (colorBtn) {
+    e.stopPropagation();
+    colorFilter = (colorBtn.dataset.colorFilter as ColorTone | "all") ?? "all";
+    document
+      .querySelectorAll("[data-color-filter]")
+      .forEach((b) =>
+        b.classList.toggle(
+          "active",
+          (b as HTMLElement).dataset.colorFilter === colorFilter,
+        ),
+      );
+    renderResults();
+    return;
+  }
+
+  const tagFilterBtn = target.closest<HTMLElement>("[data-tag-filter]");
+  if (tagFilterBtn) {
+    e.stopPropagation();
+    const nextTag = tagFilterBtn.dataset.tagFilter ?? "";
+    tagFilter = tagFilter === nextTag ? "" : nextTag;
+    renderResults();
+    return;
+  }
+
+  if (target.closest("[data-clear-tag-filter]")) {
+    e.stopPropagation();
+    tagFilter = "";
+    renderResults();
+    return;
+  }
+
+  const hexBtn = target.closest<HTMLElement>("[data-copy-hex]");
+  if (hexBtn) {
+    e.stopPropagation();
+    const hex = hexBtn.dataset.copyHex!;
+    void copyToClipboard(hex).then(() => {
+      audio.play("confirm");
+      notify(`已复制色值 ${hex}`);
+    });
+    return;
+  }
+
   const bulkBtn = target.closest<HTMLElement>("[data-bulk-action]");
   if (bulkBtn) {
     e.stopPropagation();
@@ -1218,6 +1451,25 @@ document.addEventListener("click", (e) => {
       notify(`已批量收藏 ${bulkSelected.size} 张图像`);
       bulkSelected.clear();
       renderResults();
+    } else if (act === "ai-analyze") {
+      if (bulkSelected.size === 0) {
+        notify("请先点选要解析的图片");
+        return;
+      }
+      const targets = records.filter((r) => bulkSelected.has(r.id));
+      void (async () => {
+        let done = 0;
+        for (const rec of targets) {
+          notify(`正在批量解析 (${done + 1}/${targets.length})：${rec.title}…`);
+          await analyzeExistingRecord(rec, notify);
+          done++;
+        }
+        bulkSelected.clear();
+        updateSelection();
+        scene?.refreshSelectedPhoto(selected);
+        renderResults();
+        notify(`已完成 ${done} 张图像的光学解析`);
+      })();
     } else if (act === "delete") {
       if (bulkSelected.size === 0) {
         notify("请先点选要删除的图片");
@@ -1502,10 +1754,28 @@ document.addEventListener("click", (e) => {
   }
   if (action === "close-modal") closeModal();
   if (action === "bookmark") toggleSaved();
+  if (action === "ai-analyze-current") {
+    const rec = records[selected];
+    if (!rec) return;
+    void analyzeExistingRecord(rec, notify).then((ok) => {
+      if (ok) {
+        const nextIdx = Math.max(
+          0,
+          records.findIndex((item) => item.id === rec.id),
+        );
+        select(nextIdx);
+        scene?.refreshSelectedPhoto(nextIdx);
+        renderDetail();
+      }
+    });
+    return;
+  }
   if (action === "reset-search") {
     modal = "search";
     searchQuery = "";
     filter = "全部档案";
+    colorFilter = "all";
+    tagFilter = "";
     renderModal();
   }
   if (action === "replay" || action === "restart") {
@@ -2074,6 +2344,7 @@ async function start() {
     const [persisted, account] = await Promise.all([
       loadPersistedAlbum(),
       getBiliAccount(),
+      initAiConfig(),
       scene?.load(),
       loadBootWebfonts(),
       // With unicode-range faces, preload the opening's actual characters,

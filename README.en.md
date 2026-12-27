@@ -24,6 +24,11 @@ A **macOS** 3D personal visual archive & **Bilibili image host** desktop client 
   - Visual Catalog (`/` or `Cmd+K`) with one-click card **★ Favorite** / **× Delete** actions and **Bulk Management Mode** (multi-select batch move, batch favorite, and batch delete with automatic local cache cleanup).
   - **Custom Album Categories**: Rename all 5 album columns in Account & Settings (`Cmd+,`), plus one-click JSON backup export/import.
   - **2×2 Copy Matrix** in detail view: Direct URL, Markdown, anti-hotlink HTML (`referrerpolicy="no-referrer"`), and custom proxy URL.
+- **Optical AI Engine (Optional · Local-First)**:
+  - OpenAI-compatible Vision AI presets for **AMD Radeon Cloud (Token Factory)**, **NVIDIA NIM**, and custom endpoints (including local Ollama), with one-click model discovery that prioritizes VL/Vision models. API keys are saved strictly locally with `0600` permissions.
+  - Automatic Chinese title, tags, optical notes, **OCR text extraction**, and **automatic 3D track routing** into your custom album columns (on upload, single photo, or batch).
+  - **Local Perceptual Hash (`dHash`) Deduplication**: Checks image fingerprints locally before uploading to Bilibili, skipping duplicates and copying the existing direct link instead.
+  - **Color Spectrum Extraction & Filtering**: Offline dominant 3-swatch `#RRGGBB` palette extraction (click to copy hex in detail view), color-tone & tag filtering in the Visual Catalog, and OCR search.
 - **macOS Native Polish**:
   - Borderless Overlay titlebar, Apple-spec squircle app icon, native shortcuts (`Cmd+,`, `Cmd+O`, `Cmd+K`, `Cmd+W`), and automatic 3D GPU throttling when unfocused or behind modals.
 

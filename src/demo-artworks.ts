@@ -37,6 +37,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 421888,
     format: "WEBP",
     tags: ["示例", "孤星", "壁纸"],
+    palette: ["#141C24", "#D5A348", "#22303B"],
+    colorTone: "amber",
     isDemo: true,
   },
   {
@@ -75,6 +77,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 497664,
     format: "WEBP",
     tags: ["示例", "星空", "精选"],
+    palette: ["#131C2B", "#38BDF8", "#1E3A5F"],
+    colorTone: "blue",
     isDemo: true,
   },
   {
@@ -106,6 +110,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 319488,
     format: "PNG",
     tags: ["示例", "生态科", "插画"],
+    palette: ["#E6E7DC", "#4E6E58", "#D5A348"],
+    colorTone: "green",
     isDemo: true,
   },
   {
@@ -136,6 +142,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 552960,
     format: "WEBP",
     tags: ["示例", "插画", "夜景"],
+    palette: ["#0B1320", "#38BDF8", "#D5A348"],
+    colorTone: "blue",
     isDemo: true,
   },
   {
@@ -165,6 +173,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 524288,
     format: "JPG",
     tags: ["示例", "摄影", "胶片"],
+    palette: ["#C88B72", "#35465E", "#F6D78E"],
+    colorTone: "red",
     isDemo: true,
   },
   {
@@ -190,6 +200,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 302080,
     format: "WEBP",
     tags: ["示例", "海边", "摄影"],
+    palette: ["#5B8FB9", "#2A628F", "#DCEBF5"],
+    colorTone: "blue",
     isDemo: true,
   },
   {
@@ -216,6 +228,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 208896,
     format: "PNG",
     tags: ["示例", "设计", "海报"],
+    palette: ["#F4F2EA", "#222A25", "#D5A348"],
+    colorTone: "amber",
     isDemo: true,
   },
   {
@@ -245,6 +259,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 270336,
     format: "WEBP",
     tags: ["示例", "蓝图", "莱茵生命"],
+    palette: ["#ECECE2", "#222A25", "#D5A348"],
+    colorTone: "neutral",
     isDemo: true,
   },
   {
@@ -270,6 +286,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 253952,
     format: "JPG",
     tags: ["示例", "日常", "静物"],
+    palette: ["#EFE8DC", "#7BA05B", "#9BC179"],
+    colorTone: "green",
     isDemo: true,
   },
   {
@@ -294,6 +312,8 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     sizeBytes: 399360,
     format: "WEBP",
     tags: ["示例", "极光", "壁纸"],
+    palette: ["#0B1218", "#34D399", "#3B82F6"],
+    colorTone: "green",
     isDemo: true,
   },
 ];

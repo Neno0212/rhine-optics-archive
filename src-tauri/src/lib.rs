@@ -1,3 +1,4 @@
+mod ai;
 mod bilibili;
 mod storage;
 
@@ -31,6 +32,10 @@ pub fn run() {
             album_save,
             open_data_dir,
             cache_delete_images,
+            ai::ai_get_config,
+            ai::ai_save_config,
+            ai::ai_list_models,
+            ai::ai_analyze_image,
             bilibili::bili_get_account,
             bilibili::bili_logout,
             bilibili::bili_save_cookie,

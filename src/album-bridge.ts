@@ -1,10 +1,15 @@
 import type {
+  AiAnalysisResult,
+  AiConfig,
+  AiProviderId,
   BiliAccount,
   BiliQrGenerateResult,
   BiliQrPollResult,
+  ColorTone,
   PhotoRecord,
   UploadResult,
 } from "./album-types";
+import { analyzeImageElement } from "./optical-analysis";
 
 declare global {
   interface Window {
@@ -85,11 +90,7 @@ export async function savePersistedAlbum(records: PhotoRecord[]): Promise<void> 
   }
 }
 
-// ================= Image Compression & Conversion =================
-export async function prepareImageForUpload(
-  file: File,
-  convertWebp: boolean,
-): Promise<{
+export interface PreparedImageAsset {
   bytes: Uint8Array;
   dataUrl: string;
   mime: string;
@@ -97,7 +98,17 @@ export async function prepareImageForUpload(
   width: number;
   height: number;
   filename: string;
-}> {
+  dhash: string;
+  palette: string[];
+  colorTone: ColorTone;
+  visionDataUrl: string;
+}
+
+// ================= Image Compression & Conversion =================
+export async function prepareImageForUpload(
+  file: File,
+  convertWebp: boolean,
+): Promise<PreparedImageAsset> {
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -110,6 +121,7 @@ export async function prepareImageForUpload(
   await img.decode();
   const width = img.naturalWidth || 1200;
   const height = img.naturalHeight || 800;
+  const optical = analyzeImageElement(img);
 
   const isGif = file.type === "image/gif" || /\.gif$/i.test(file.name);
   if (!convertWebp || isGif) {
@@ -123,6 +135,7 @@ export async function prepareImageForUpload(
       width,
       height,
       filename: file.name,
+      ...optical,
     };
   }
 
@@ -143,6 +156,7 @@ export async function prepareImageForUpload(
       width,
       height,
       filename: file.name,
+      ...optical,
     };
   }
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -160,6 +174,7 @@ export async function prepareImageForUpload(
     width,
     height,
     filename: `${base}.webp`,
+    ...optical,
   };
 }
 
@@ -211,8 +226,10 @@ export async function logoutBili(): Promise<void> {
 export async function uploadImageAsset(
   file: File,
   convertWebp: boolean,
+  preparedOverride?: PreparedImageAsset,
 ): Promise<UploadResult> {
-  const prepared = await prepareImageForUpload(file, convertWebp);
+  const prepared =
+    preparedOverride ?? (await prepareImageForUpload(file, convertWebp));
   if (isTauriDesktop()) {
     const account = await getBiliAccount();
     if (account.loggedIn) {
@@ -289,4 +306,255 @@ export async function resolveRenderableImageUrl(url: string): Promise<string> {
     return req;
   }
   return url;
+}
+
+// ================= Optical AI Engine Bridge (AMD Radeon Cloud / NVIDIA NIM / Custom) =================
+export interface AiProviderPreset {
+  id: AiProviderId;
+  name: string;
+  baseUrl: string;
+  defaultModel: string;
+  docsUrl: string;
+  keyPlaceholder: string;
+  hint: string;
+}
+
+export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
+  amd_radeon_cloud: {
+    id: "amd_radeon_cloud",
+    name: "AMD Radeon Cloud (Token Factory)",
+    baseUrl: "https://developer.amd.com.cn/radeon/api/v1",
+    defaultModel: "Qwen/Qwen2.5-VL-72B-Instruct",
+    docsUrl: "https://developer.amd.com.cn/radeon/tokenfactory",
+    keyPlaceholder: "填入 AMD Radeon Cloud Token Factory Key",
+    hint: "AMD 官方 Token Factory 接口，点击「拉取可用模型」将优先置顶支持视觉识图（VL / Vision）的模型。",
+  },
+  nvidia_nim: {
+    id: "nvidia_nim",
+    name: "NVIDIA NIM (build.nvidia.com)",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    defaultModel: "meta/llama-3.2-11b-vision-instruct",
+    docsUrl: "https://build.nvidia.com/",
+    keyPlaceholder: "nvapi-xxxxxxxxxxxxxxxx",
+    hint: "NVIDIA NIM OpenAI 兼容接口，支持 Llama-Vision、Qwen-VL、Gemma 等多模态模型。",
+  },
+  custom: {
+    id: "custom",
+    name: "自定义 OpenAI 兼容视觉接口",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    defaultModel: "Qwen/Qwen2.5-VL-7B-Instruct",
+    docsUrl: "",
+    keyPlaceholder: "sk-xxxxxxxxxxxxxxxx（本地 Ollama 可留空）",
+    hint: "支持 SiliconFlow、OpenRouter、OpenAI 或本地 Ollama (http://localhost:11434/v1)。",
+  },
+};
+
+export const DEFAULT_AI_CONFIG: AiConfig = {
+  enabled: false,
+  providerId: "amd_radeon_cloud",
+  baseUrl: AI_PROVIDER_PRESETS.amd_radeon_cloud.baseUrl,
+  apiKey: "",
+  model: AI_PROVIDER_PRESETS.amd_radeon_cloud.defaultModel,
+  autoRouteTrack: true,
+  dedupEnabled: true,
+};
+
+const AI_CONFIG_STORAGE_KEY = "rhine-optics-ai-config";
+
+function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "");
+}
+
+function isLocalhostBaseUrl(baseUrl: string): boolean {
+  try {
+    const u = new URL(baseUrl);
+    return (
+      u.hostname === "localhost" ||
+      u.hostname === "127.0.0.1" ||
+      u.hostname === "::1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isVisionModelId(id: string): boolean {
+  return /vl|vision|omni|multimodal|gemini|gemma|gpt-4o|gpt-4\.1|claude-3|claude-4|pixtral|internvl|minicpm|glm-4v|llama-4/i.test(
+    id,
+  );
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/```json\s*/gi, "")
+    .replace(/```\s*/g, "")
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {}
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  }
+  throw new Error("无法从模型响应中解析合法 JSON，请重试或更换视觉模型");
+}
+
+export async function loadAiConfig(): Promise<AiConfig> {
+  if (isTauriDesktop()) {
+    try {
+      const cfg = await tauriInvoke<AiConfig>("ai_get_config");
+      return { ...DEFAULT_AI_CONFIG, ...cfg };
+    } catch {
+      return { ...DEFAULT_AI_CONFIG };
+    }
+  }
+  try {
+    const raw = localStorage.getItem(AI_CONFIG_STORAGE_KEY);
+    if (raw) {
+      return { ...DEFAULT_AI_CONFIG, ...(JSON.parse(raw) as Partial<AiConfig>) };
+    }
+  } catch {}
+  return { ...DEFAULT_AI_CONFIG };
+}
+
+export async function saveAiConfig(config: AiConfig): Promise<void> {
+  if (isTauriDesktop()) {
+    await tauriInvoke("ai_save_config", { config });
+    return;
+  }
+  try {
+    localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {}
+}
+
+export async function listAiModels(
+  baseUrl: string,
+  apiKey: string,
+): Promise<string[]> {
+  if (isTauriDesktop()) {
+    return tauriInvoke<string[]>("ai_list_models", {
+      baseUrl: baseUrl.trim(),
+      apiKey: apiKey.trim(),
+    });
+  }
+  const base = normalizeBaseUrl(baseUrl);
+  if (!base) throw new Error("请先填写 API Base URL");
+  const key = apiKey.trim();
+  if (!key && !isLocalhostBaseUrl(base)) {
+    throw new Error("请先填写 API Key 再拉取模型列表");
+  }
+  const headers: Record<string, string> = {};
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const resp = await fetch(`${base}/models`, { headers });
+  if (!resp.ok) {
+    throw new Error(`拉取模型列表失败 (HTTP ${resp.status})`);
+  }
+  const payload = (await resp.json()) as { data?: Array<{ id?: string }> };
+  const ids = (payload.data ?? [])
+    .map((m) => m.id?.trim())
+    .filter((id): id is string => Boolean(id));
+  const vision = ids
+    .filter(isVisionModelId)
+    .sort((a, b) => a.localeCompare(b));
+  const other = ids
+    .filter((id) => !isVisionModelId(id))
+    .sort((a, b) => a.localeCompare(b));
+  return [...vision, ...other];
+}
+
+export async function analyzeImageWithAi(
+  imageDataUrl: string,
+  categories: string[],
+  filename: string,
+  overrideConfig?: AiConfig,
+): Promise<AiAnalysisResult> {
+  if (isTauriDesktop()) {
+    return tauriInvoke<AiAnalysisResult>("ai_analyze_image", {
+      imageDataUrl,
+      categories,
+      filename,
+      overrideConfig: overrideConfig ?? null,
+    });
+  }
+  const cfg = overrideConfig ?? (await loadAiConfig());
+  const base = normalizeBaseUrl(cfg.baseUrl);
+  if (!base) throw new Error("请先填写 AI API Base URL");
+  if (!cfg.model.trim()) throw new Error("请先选择或填写视觉模型名称");
+  const key = cfg.apiKey.trim();
+  if (!key && !isLocalhostBaseUrl(base)) {
+    throw new Error("请先填写 AI API Key");
+  }
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const trackList = categories.join("、");
+  const resp = await fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model: cfg.model.trim(),
+      temperature: 0.2,
+      max_tokens: 512,
+      messages: [
+        {
+          role: "system",
+          content: `你是「莱茵生命光学影像档案库」的图像编目专家。请观察图片内容，并严格只返回一段合法 JSON 对象，不要包含 Markdown 代码块或多余文字：title(简短中文标题<=16字), category(必须从以下原样选一个：${trackList}), tags(3-5个标签字符串数组), abstract(一句20-60字光学观测备注), ocrText(图内可见文字或空字符串)。`,
+        },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: `原始文件名：${filename}。请分析图像并输出 JSON。` },
+            { type: "image_url", image_url: { url: imageDataUrl } },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`AI 接口返回错误 (HTTP ${resp.status})`);
+  }
+  const data = (await resp.json()) as {
+    choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+  };
+  const rawContent = data.choices?.[0]?.message?.content;
+  const text =
+    typeof rawContent === "string"
+      ? rawContent
+      : Array.isArray(rawContent)
+        ? rawContent.map((p) => p.text ?? "").join("")
+        : "";
+  if (!text) throw new Error("模型返回内容为空");
+  const parsed = extractJsonObject(text);
+  const title =
+    typeof parsed.title === "string" && parsed.title.trim()
+      ? parsed.title.trim()
+      : undefined;
+  const category =
+    typeof parsed.category === "string" &&
+    categories.includes(parsed.category.trim())
+      ? parsed.category.trim()
+      : undefined;
+  const tags = Array.isArray(parsed.tags)
+    ? parsed.tags
+        .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        .map((s) => s.trim())
+        .slice(0, 6)
+    : [];
+  const abstract =
+    typeof parsed.abstract === "string" && parsed.abstract.trim()
+      ? parsed.abstract.trim()
+      : undefined;
+  const ocrRaw = parsed.ocrText ?? parsed.ocr_text;
+  const ocrText =
+    typeof ocrRaw === "string" && ocrRaw.trim() ? ocrRaw.trim() : undefined;
+  return { title, category, tags, abstract, ocrText };
 }

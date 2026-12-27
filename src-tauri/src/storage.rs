@@ -162,3 +162,69 @@ pub fn cache_delete_images(app: &AppHandle, urls: &[String]) -> usize {
     }
     removed
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredAiConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_ai_provider")]
+    pub provider_id: String,
+    #[serde(default = "default_ai_base_url")]
+    pub base_url: String,
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default = "default_ai_model")]
+    pub model: String,
+    #[serde(default = "default_true")]
+    pub auto_route_track: bool,
+    #[serde(default = "default_true")]
+    pub dedup_enabled: bool,
+}
+
+fn default_ai_provider() -> String {
+    "amd_radeon_cloud".to_string()
+}
+
+fn default_ai_base_url() -> String {
+    "https://developer.amd.com.cn/radeon/api/v1".to_string()
+}
+
+fn default_ai_model() -> String {
+    "Qwen/Qwen2.5-VL-72B-Instruct".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for StoredAiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider_id: default_ai_provider(),
+            base_url: default_ai_base_url(),
+            api_key: String::new(),
+            model: default_ai_model(),
+            auto_route_track: true,
+            dedup_enabled: true,
+        }
+    }
+}
+
+pub fn load_ai_config(app: &AppHandle) -> Result<StoredAiConfig, String> {
+    let path = app_dir(app)?.join("ai_config.json");
+    if !path.exists() {
+        return Ok(StoredAiConfig::default());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("读取 AI 配置失败: {e}"))?;
+    let cfg: StoredAiConfig =
+        serde_json::from_str(&raw).map_err(|e| format!("解析 AI 配置失败: {e}"))?;
+    Ok(cfg)
+}
+
+pub fn save_ai_config(app: &AppHandle, cfg: &StoredAiConfig) -> Result<(), String> {
+    let path = app_dir(app)?.join("ai_config.json");
+    let raw = serde_json::to_string_pretty(cfg).map_err(|e| format!("序列化 AI 配置失败: {e}"))?;
+    write_atomic(&path, &raw, true)
+}

@@ -1,22 +1,35 @@
 import QRCode from "qrcode";
 import {
-  ALBUM_COLUMNS,
   formatBytes,
+  type AiConfig,
+  type AiProviderId,
   type BiliAccount,
   type PhotoRecord,
 } from "./album-types";
 import {
+  AI_PROVIDER_PRESETS,
+  DEFAULT_AI_CONFIG,
+  analyzeImageWithAi,
   generateBiliQr,
   getBiliAccount,
   isTauriDesktop,
+  listAiModels,
+  loadAiConfig,
   logoutBili,
   openLocalDataDir,
   pollBiliQr,
+  prepareImageForUpload,
   resolveRenderableImageUrl,
+  saveAiConfig,
   saveBiliCookie,
   savePersistedAlbum,
   uploadImageAsset,
 } from "./album-bridge";
+import {
+  analyzeImageElement,
+  findDuplicateRecord,
+  loadImageFromUrl,
+} from "./optical-analysis";
 import {
   archiveColumns,
   nextPhotoId,
@@ -30,6 +43,39 @@ import { escapeHtml } from "./html";
 
 const PROXY_PREF_KEY = "rhine-optics-proxy-prefix";
 const WEBP_PREF_KEY = "rhine-optics-convert-webp";
+
+let aiConfig: AiConfig = { ...DEFAULT_AI_CONFIG };
+
+export async function initAiConfig(): Promise<AiConfig> {
+  aiConfig = await loadAiConfig();
+  return aiConfig;
+}
+
+export function getAiConfig(): AiConfig {
+  return aiConfig;
+}
+
+export async function setAiConfig(next: AiConfig): Promise<void> {
+  aiConfig = { ...DEFAULT_AI_CONFIG, ...next };
+  await saveAiConfig(aiConfig);
+}
+
+function isLocalhostEndpoint(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
+function hasAiEndpointReady(cfg: AiConfig): boolean {
+  return Boolean(
+    cfg.baseUrl.trim() &&
+      cfg.model.trim() &&
+      (cfg.apiKey.trim() || isLocalhostEndpoint(cfg.baseUrl)),
+  );
+}
 
 export function getProxyPrefix(): string {
   try {
@@ -122,9 +168,20 @@ export async function ingestUploadedFiles(
   const convertWebp = getConvertWebp();
   const added: PhotoRecord[] = [];
   for (const file of imageFiles) {
-    notify(`正在归档 ${file.name}…`);
+    notify(`正在分析并归档 ${file.name}…`);
     try {
-      const res = await uploadImageAsset(file, convertWebp);
+      const prepared = await prepareImageForUpload(file, convertWebp);
+      if (aiConfig.dedupEnabled && prepared.dhash) {
+        const dup = findDuplicateRecord(prepared.dhash, records);
+        if (dup) {
+          await copyToClipboard(dup.source);
+          notify(
+            `检测到重复图片：与「${dup.title}」(${dup.id}) 高度相似，已跳过上传并复制原直链`,
+          );
+          continue;
+        }
+      }
+      const res = await uploadImageAsset(file, convertWebp, prepared);
       const id = nextPhotoId();
       const baseTitle = file.name.replace(/\.[^.]+$/, "") || id;
       const record: PhotoRecord = {
@@ -157,7 +214,42 @@ export async function ingestUploadedFiles(
         format: res.format,
         tags: [res.provider === "bilibili" ? "B站图床" : "本机", res.format],
         isDemo: false,
+        dhash: prepared.dhash,
+        palette: prepared.palette,
+        colorTone: prepared.colorTone,
       };
+      if (aiConfig.enabled && hasAiEndpointReady(aiConfig) && prepared.visionDataUrl) {
+        try {
+          notify(`正在调用视觉 AI 解析 ${file.name}…`);
+          const aiRes = await analyzeImageWithAi(
+            prepared.visionDataUrl,
+            archiveColumns,
+            file.name,
+            aiConfig,
+          );
+          if (aiRes.title) record.title = aiRes.title;
+          if (aiRes.abstract) record.abstract = aiRes.abstract;
+          if (aiRes.tags.length > 0) {
+            record.tags = Array.from(new Set([...record.tags, ...aiRes.tags]));
+          }
+          if (aiRes.ocrText) record.ocrText = aiRes.ocrText;
+          record.aiAnalyzed = true;
+          if (
+            aiConfig.autoRouteTrack &&
+            aiRes.category &&
+            archiveColumns.includes(aiRes.category)
+          ) {
+            record.category = aiRes.category;
+          }
+          record.findings = [
+            ...record.findings,
+            `AI 光学分轨：${record.category}${aiRes.tags.length ? ` · ${aiRes.tags.join(" / ")}` : ""}`,
+          ];
+        } catch (aiErr) {
+          const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+          notify(`AI 解析已跳过（图片已正常归档）：${msg}`);
+        }
+      }
       prependPhotoRecord(record);
       added.push(record);
     } catch (err) {
@@ -168,13 +260,94 @@ export async function ingestUploadedFiles(
   if (added.length > 0) {
     await savePersistedAlbum(records);
     await copyToClipboard(added[0].source);
+    const routedNote =
+      added.length === 1 && added[0].aiAnalyzed
+        ? ` · 已分轨至「${added[0].category}」`
+        : "";
     notify(
       added[0].department.includes("B站")
-        ? `已上传 ${added.length} 张至 B 站图床，并自动复制直链`
-        : `已归档 ${added.length} 张至本机相册（登录 B 站后可上传云端外链）`,
+        ? `已上传 ${added.length} 张至 B 站图床${routedNote}，并自动复制直链`
+        : `已归档 ${added.length} 张至本机相册${routedNote}`,
     );
   }
   return added;
+}
+
+export async function analyzeExistingRecord(
+  record: PhotoRecord,
+  notify: (msg: string) => void,
+  silentLocalOnly = false,
+): Promise<boolean> {
+  try {
+    const resolvedUrl = await resolveRenderableImageUrl(record.source);
+    const img = await loadImageFromUrl(resolvedUrl);
+    const optical = analyzeImageElement(img);
+    const prevCategory = record.category;
+
+    if (!hasAiEndpointReady(aiConfig)) {
+      updatePhotoRecord(record.id, {
+        dhash: optical.dhash,
+        palette: optical.palette,
+        colorTone: optical.colorTone,
+      });
+      await savePersistedAlbum(records);
+      if (!silentLocalOnly) {
+        notify(
+          "已提取本地光谱与指纹；在设置 (⌘,) 填入 AMD Radeon Cloud / AI Key 后可自动打标与分轨",
+        );
+      }
+      return true;
+    }
+
+    notify(`正在使用 ${aiConfig.model} 解析「${record.title}」…`);
+    const aiRes = await analyzeImageWithAi(
+      optical.visionDataUrl,
+      archiveColumns,
+      record.en || record.title,
+      aiConfig,
+    );
+    const nextCategory =
+      aiConfig.autoRouteTrack &&
+      aiRes.category &&
+      archiveColumns.includes(aiRes.category)
+        ? aiRes.category
+        : record.category;
+    const baseFindings = (record.findings ?? []).filter(
+      (f) => !f.startsWith("AI 光学分轨："),
+    );
+    const nextFindings = [
+      ...baseFindings,
+      `AI 光学分轨：${nextCategory}${aiRes.tags.length ? ` · ${aiRes.tags.join(" / ")}` : ""}`,
+    ];
+    const nextTags = Array.from(
+      new Set([...(record.tags ?? []), ...aiRes.tags]),
+    );
+    updatePhotoRecord(record.id, {
+      dhash: optical.dhash,
+      palette: optical.palette,
+      colorTone: optical.colorTone,
+      ...(aiRes.title && aiRes.title !== record.title
+        ? { title: aiRes.title }
+        : {}),
+      abstract: aiRes.abstract ?? record.abstract,
+      ocrText: aiRes.ocrText ?? record.ocrText,
+      tags: nextTags,
+      category: nextCategory,
+      findings: nextFindings,
+      aiAnalyzed: true,
+    });
+    await savePersistedAlbum(records);
+    notify(
+      nextCategory !== prevCategory
+        ? `AI 解析完成：已更新标签并归入「${nextCategory}」轨道`
+        : `AI 解析完成：已更新「${record.title}」的标签与观测备注`,
+    );
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    notify(`光学解析失败：${msg}`);
+    return false;
+  }
 }
 
 export function exportAlbumBackup(notify: (msg: string) => void) {
@@ -299,6 +472,80 @@ export function renderColumnSettingsMarkup(): string {
   `;
 }
 
+export function renderAiSettingsMarkup(cfg: AiConfig, models: string[]): string {
+  const providerId: AiProviderId =
+    cfg.providerId in AI_PROVIDER_PRESETS ? cfg.providerId : "amd_radeon_cloud";
+  const preset = AI_PROVIDER_PRESETS[providerId];
+  const datalistOptions = models
+    .map((id) => `<option value="${escapeHtml(id)}"></option>`)
+    .join("");
+  const quickSelect =
+    models.length > 0
+      ? `<select id="ai-select-model" aria-label="从已拉取列表选择模型">
+          <option value="">已拉取 ${models.length} 个模型（点击快选，VL 视觉模型已置顶）</option>
+          ${models
+            .map(
+              (id) =>
+                `<option value="${escapeHtml(id)}" ${id === cfg.model ? "selected" : ""}>${escapeHtml(id)}</option>`,
+            )
+            .join("")}
+        </select>`
+      : "";
+
+  return `
+    <div class="ai-settings-box" id="ai-settings-box">
+      <div class="ai-settings-head">
+        <div>
+          <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">OPTICAL AI ENGINE // 视觉 AI 自动打标与 3D 轨道分流</div>
+          <div style="font-size:12px;opacity:0.78;margin-top:3px;">兼容 AMD Radeon Cloud (Token Factory)、NVIDIA NIM 与任意 OpenAI 多模态接口；API Key 以 <code>0600</code> 权限仅保存在本机。</div>
+        </div>
+      </div>
+
+      <div class="ai-settings-grid">
+        <label>
+          <span>服务商预设 / PROVIDER</span>
+          <select id="ai-select-provider">
+            ${(Object.keys(AI_PROVIDER_PRESETS) as AiProviderId[])
+              .map(
+                (id) =>
+                  `<option value="${id}" ${id === providerId ? "selected" : ""}>${escapeHtml(AI_PROVIDER_PRESETS[id].name)}</option>`,
+              )
+              .join("")}
+          </select>
+        </label>
+        <label>
+          <span>接口地址 / BASE URL</span>
+          <input id="ai-input-base-url" type="text" value="${escapeHtml(cfg.baseUrl)}" placeholder="${escapeHtml(preset.baseUrl)}" />
+        </label>
+        <label>
+          <span>API KEY（本地 Ollama 可留空）</span>
+          <input id="ai-input-api-key" type="password" value="${escapeHtml(cfg.apiKey)}" placeholder="${escapeHtml(preset.keyPlaceholder)}" />
+        </label>
+        <label>
+          <span>视觉模型 / VISION MODEL</span>
+          <input id="ai-input-model" type="text" list="ai-model-datalist" value="${escapeHtml(cfg.model)}" placeholder="${escapeHtml(preset.defaultModel)}" />
+          <datalist id="ai-model-datalist">${datalistOptions}</datalist>
+        </label>
+      </div>
+
+      ${quickSelect ? `<div class="ai-model-quick">${quickSelect}</div>` : ""}
+
+      <div class="ai-check-row">
+        <label><input id="ai-opt-enabled" type="checkbox" ${cfg.enabled ? "checked" : ""} /><span>上传时自动 AI 解析打标与 OCR</span></label>
+        <label><input id="ai-opt-route" type="checkbox" ${cfg.autoRouteTrack ? "checked" : ""} /><span>按识别内容自动归入对应 3D 轨道</span></label>
+        <label><input id="ai-opt-dedup" type="checkbox" ${cfg.dedupEnabled ? "checked" : ""} /><span>上传前本地 dHash 指纹去重</span></label>
+      </div>
+
+      <div class="bili-btn-row">
+        <button type="button" class="primary" data-ai-action="save">保存 AI 配置</button>
+        <button type="button" class="secondary" data-ai-action="fetch-models">拉取可用模型</button>
+        <button type="button" class="secondary" data-ai-action="test">测试连通性</button>
+      </div>
+      <div id="ai-settings-status" class="ai-status-line">${escapeHtml(preset.hint)}</div>
+    </div>
+  `;
+}
+
 let qrPollTimer: ReturnType<typeof setInterval> | null = null;
 
 export function stopQrPolling() {
@@ -381,9 +628,13 @@ export async function hydrateGalleryThumbnails(container: HTMLElement) {
 }
 
 export {
+  AI_PROVIDER_PRESETS,
   getBiliAccount,
+  listAiModels,
+  loadAiConfig,
   logoutBili,
   openLocalDataDir,
+  saveAiConfig,
   saveBiliCookie,
   removePhotoRecord,
   updatePhotoRecord,

@@ -8,6 +8,34 @@ export const ALBUM_COLUMNS = [
 
 export type AlbumColumn = (typeof ALBUM_COLUMNS)[number];
 
+export type ColorTone =
+  | "red"
+  | "amber"
+  | "green"
+  | "blue"
+  | "purple"
+  | "neutral";
+
+export type AiProviderId = "amd_radeon_cloud" | "nvidia_nim" | "custom";
+
+export interface AiConfig {
+  enabled: boolean;
+  providerId: AiProviderId;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  autoRouteTrack: boolean;
+  dedupEnabled: boolean;
+}
+
+export interface AiAnalysisResult {
+  title?: string;
+  category?: string;
+  tags: string[];
+  abstract?: string;
+  ocrText?: string;
+}
+
 export interface PhotoRecord {
   /** Archive code e.g. X-001 */
   id: string;
@@ -43,6 +71,16 @@ export interface PhotoRecord {
   tags: string[];
   /** True for bundled showcase samples */
   isDemo?: boolean;
+  /** 16-char hex 64-bit difference hash for local perceptual dedup */
+  dhash?: string;
+  /** Up to 3 dominant #RRGGBB hex colors */
+  palette?: string[];
+  /** Primary color tone bucket for spectrum filtering */
+  colorTone?: ColorTone;
+  /** Extracted visible text (OCR) */
+  ocrText?: string;
+  /** True if analyzed by vision AI */
+  aiAnalyzed?: boolean;
 }
 
 export interface BiliAccount {
