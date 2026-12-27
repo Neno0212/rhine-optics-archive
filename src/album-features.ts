@@ -17,6 +17,7 @@ import {
   loadAiConfig,
   logoutBili,
   openLocalDataDir,
+  parseApiKeys,
   pollBiliQr,
   prepareImageForUpload,
   resolveRenderableImageUrl,
@@ -56,7 +57,12 @@ export function getAiConfig(): AiConfig {
 }
 
 export async function setAiConfig(next: AiConfig): Promise<void> {
-  aiConfig = { ...DEFAULT_AI_CONFIG, ...next };
+  aiConfig = {
+    ...DEFAULT_AI_CONFIG,
+    ...next,
+    rpmLimit: Math.max(0, Math.min(60, Math.round(Number(next.rpmLimit) || 0))),
+    maxRetries: Math.max(0, Math.min(5, Math.round(Number(next.maxRetries) || 0))),
+  };
   await saveAiConfig(aiConfig);
 }
 
@@ -69,12 +75,216 @@ function isLocalhostEndpoint(url: string): boolean {
   }
 }
 
-function hasAiEndpointReady(cfg: AiConfig): boolean {
+function hasSingleRouteReady(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+): boolean {
   return Boolean(
-    cfg.baseUrl.trim() &&
-      cfg.model.trim() &&
-      (cfg.apiKey.trim() || isLocalhostEndpoint(cfg.baseUrl)),
+    baseUrl.trim() &&
+      model.trim() &&
+      (parseApiKeys(apiKey).length > 0 || isLocalhostEndpoint(baseUrl)),
   );
+}
+
+export function hasAiEndpointReady(cfg: AiConfig = aiConfig): boolean {
+  return (
+    hasSingleRouteReady(cfg.baseUrl, cfg.model, cfg.apiKey) ||
+    hasSingleRouteReady(
+      cfg.fallbackBaseUrl,
+      cfg.fallbackModel,
+      cfg.fallbackApiKey,
+    )
+  );
+}
+
+export function isRecordAiDone(r: PhotoRecord): boolean {
+  return r.aiStatus === "done" || Boolean(r.aiAnalyzed);
+}
+
+export function getPendingAiCount(): number {
+  return records.filter((r) => !r.isDemo && !isRecordAiDone(r)).length;
+}
+
+export interface AiQueueSnapshot {
+  running: boolean;
+  queued: number;
+  done: number;
+  failed: number;
+  activeId: string | null;
+  activeTitle: string;
+  cooldownSec: number;
+  pendingTotal: number;
+  lastUpdatedId: string | null;
+}
+
+type AiQueueListener = (snapshot: AiQueueSnapshot) => void;
+
+const aiQueueIds: string[] = [];
+const aiQueueListeners = new Set<AiQueueListener>();
+let aiQueueRunning = false;
+let aiQueueStopRequested = false;
+let aiQueueDone = 0;
+let aiQueueFailed = 0;
+let aiQueueActiveId: string | null = null;
+let aiQueueActiveTitle = "";
+let aiQueueCooldownSec = 0;
+let aiQueueLastRequestAt = 0;
+let aiQueueLastUpdatedId: string | null = null;
+
+export function getAiQueueSnapshot(): AiQueueSnapshot {
+  return {
+    running: aiQueueRunning,
+    queued: aiQueueIds.length + (aiQueueActiveId ? 1 : 0),
+    done: aiQueueDone,
+    failed: aiQueueFailed,
+    activeId: aiQueueActiveId,
+    activeTitle: aiQueueActiveTitle,
+    cooldownSec: aiQueueCooldownSec,
+    pendingTotal: getPendingAiCount(),
+    lastUpdatedId: aiQueueLastUpdatedId,
+  };
+}
+
+export function subscribeAiQueue(listener: AiQueueListener): () => void {
+  aiQueueListeners.add(listener);
+  listener(getAiQueueSnapshot());
+  return () => {
+    aiQueueListeners.delete(listener);
+  };
+}
+
+function emitAiQueueUpdate(updatedId: string | null = null) {
+  aiQueueLastUpdatedId = updatedId;
+  const snap = getAiQueueSnapshot();
+  for (const fn of aiQueueListeners) {
+    try {
+      fn(snap);
+    } catch {}
+  }
+}
+
+export function stopAiQueue(notify?: (msg: string) => void) {
+  aiQueueStopRequested = true;
+  aiQueueIds.length = 0;
+  aiQueueCooldownSec = 0;
+  emitAiQueueUpdate();
+  notify?.("已停止后台 AI 队列，已完成项已自动保存，随时可点击续跑");
+}
+
+async function waitPacedCooldown(minIntervalMs: number): Promise<boolean> {
+  if (minIntervalMs <= 0 || aiQueueLastRequestAt <= 0) return true;
+  const target = aiQueueLastRequestAt + minIntervalMs;
+  while (!aiQueueStopRequested) {
+    const remain = target - Date.now();
+    if (remain <= 0) {
+      aiQueueCooldownSec = 0;
+      emitAiQueueUpdate();
+      return true;
+    }
+    aiQueueCooldownSec = Math.ceil(remain / 1000);
+    emitAiQueueUpdate();
+    await new Promise((r) => setTimeout(r, Math.min(500, remain)));
+  }
+  aiQueueCooldownSec = 0;
+  emitAiQueueUpdate();
+  return false;
+}
+
+async function drainAiQueue(notify?: (msg: string) => void) {
+  if (aiQueueRunning) return;
+  aiQueueRunning = true;
+  aiQueueStopRequested = false;
+  aiQueueDone = 0;
+  aiQueueFailed = 0;
+  emitAiQueueUpdate();
+
+  try {
+    while (aiQueueIds.length > 0 && !aiQueueStopRequested) {
+      const id = aiQueueIds.shift()!;
+      const rec = records.find((r) => r.id === id);
+      if (!rec) continue;
+
+      const minIntervalMs =
+        aiConfig.rpmLimit > 0 ? Math.ceil(60000 / aiConfig.rpmLimit) : 0;
+      const shouldContinue = await waitPacedCooldown(minIntervalMs);
+      if (!shouldContinue) break;
+
+      aiQueueActiveId = rec.id;
+      aiQueueActiveTitle = rec.title;
+      aiQueueLastRequestAt = Date.now();
+      emitAiQueueUpdate();
+
+      const ok = await analyzeExistingRecord(rec, () => {}, true);
+      if (ok) aiQueueDone++;
+      else aiQueueFailed++;
+
+      aiQueueActiveId = null;
+      aiQueueActiveTitle = "";
+      emitAiQueueUpdate(rec.id);
+    }
+  } finally {
+    const stopped = aiQueueStopRequested;
+    aiQueueRunning = false;
+    aiQueueActiveId = null;
+    aiQueueActiveTitle = "";
+    aiQueueCooldownSec = 0;
+    aiQueueStopRequested = false;
+    emitAiQueueUpdate();
+    if (!stopped && (aiQueueDone > 0 || aiQueueFailed > 0)) {
+      notify?.(
+        aiQueueFailed > 0
+          ? `后台 AI 解析结束：成功 ${aiQueueDone} 张，失败 ${aiQueueFailed} 张（可随时点「续跑未解析」重试）`
+          : `后台 AI 解析全部完成：共 ${aiQueueDone} 张`,
+      );
+    }
+  }
+}
+
+export function enqueueAiRecords(
+  recordIds: string[],
+  opts?: { force?: boolean; notify?: (msg: string) => void },
+): number {
+  if (!hasAiEndpointReady(aiConfig)) {
+    opts?.notify?.(
+      "请先在设置 (⌘,) 填入 AMD Radeon Cloud / NVIDIA NIM 或本机 Ollama 配置",
+    );
+    return 0;
+  }
+  let added = 0;
+  for (const id of recordIds) {
+    const rec = records.find((r) => r.id === id);
+    if (!rec) continue;
+    if (!opts?.force && isRecordAiDone(rec)) continue;
+    if (aiQueueActiveId === id || aiQueueIds.includes(id)) continue;
+    updatePhotoRecord(id, { aiStatus: "pending", aiError: undefined });
+    aiQueueIds.push(id);
+    added++;
+  }
+  if (added > 0) {
+    void savePersistedAlbum(records);
+    emitAiQueueUpdate();
+    const paceHint =
+      aiConfig.rpmLimit > 0
+        ? `（按 ${aiConfig.rpmLimit} RPM 限流排队，不阻塞看图）`
+        : "（后台队列执行中）";
+    opts?.notify?.(`已加入后台 AI 队列 ${added} 张${paceHint}`);
+    void drainAiQueue(opts?.notify);
+  } else {
+    opts?.notify?.("所选图像均已完成 AI 解析");
+  }
+  return added;
+}
+
+export function resumeUnanalyzedRecords(notify: (msg: string) => void): number {
+  const targets = records
+    .filter((r) => !r.isDemo && !isRecordAiDone(r))
+    .map((r) => r.id);
+  if (targets.length === 0) {
+    notify("所有个人影像都已完成 AI 解析，无需续跑");
+    return 0;
+  }
+  return enqueueAiRecords(targets, { force: false, notify });
 }
 
 export function getProxyPrefix(): string {
@@ -166,9 +376,10 @@ export async function ingestUploadedFiles(
     return [];
   }
   const convertWebp = getConvertWebp();
+  const shouldQueueAi = aiConfig.enabled && hasAiEndpointReady(aiConfig);
   const added: PhotoRecord[] = [];
   for (const file of imageFiles) {
-    notify(`正在分析并归档 ${file.name}…`);
+    notify(`正在归档 ${file.name}…`);
     try {
       const prepared = await prepareImageForUpload(file, convertWebp);
       if (aiConfig.dedupEnabled && prepared.dhash) {
@@ -217,39 +428,8 @@ export async function ingestUploadedFiles(
         dhash: prepared.dhash,
         palette: prepared.palette,
         colorTone: prepared.colorTone,
+        aiStatus: shouldQueueAi ? "pending" : undefined,
       };
-      if (aiConfig.enabled && hasAiEndpointReady(aiConfig) && prepared.visionDataUrl) {
-        try {
-          notify(`正在调用视觉 AI 解析 ${file.name}…`);
-          const aiRes = await analyzeImageWithAi(
-            prepared.visionDataUrl,
-            archiveColumns,
-            file.name,
-            aiConfig,
-          );
-          if (aiRes.title) record.title = aiRes.title;
-          if (aiRes.abstract) record.abstract = aiRes.abstract;
-          if (aiRes.tags.length > 0) {
-            record.tags = Array.from(new Set([...record.tags, ...aiRes.tags]));
-          }
-          if (aiRes.ocrText) record.ocrText = aiRes.ocrText;
-          record.aiAnalyzed = true;
-          if (
-            aiConfig.autoRouteTrack &&
-            aiRes.category &&
-            archiveColumns.includes(aiRes.category)
-          ) {
-            record.category = aiRes.category;
-          }
-          record.findings = [
-            ...record.findings,
-            `AI 光学分轨：${record.category}${aiRes.tags.length ? ` · ${aiRes.tags.join(" / ")}` : ""}`,
-          ];
-        } catch (aiErr) {
-          const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
-          notify(`AI 解析已跳过（图片已正常归档）：${msg}`);
-        }
-      }
       prependPhotoRecord(record);
       added.push(record);
     } catch (err) {
@@ -260,15 +440,22 @@ export async function ingestUploadedFiles(
   if (added.length > 0) {
     await savePersistedAlbum(records);
     await copyToClipboard(added[0].source);
-    const routedNote =
-      added.length === 1 && added[0].aiAnalyzed
-        ? ` · 已分轨至「${added[0].category}」`
-        : "";
+    const aiNote = shouldQueueAi
+      ? ` · 后台按 ${aiConfig.rpmLimit || "不限"} RPM 排队解析`
+      : "";
     notify(
       added[0].department.includes("B站")
-        ? `已上传 ${added.length} 张至 B 站图床${routedNote}，并自动复制直链`
-        : `已归档 ${added.length} 张至本机相册${routedNote}`,
+        ? `已上传 ${added.length} 张至 B 站图床${aiNote}，并自动复制直链`
+        : `已归档 ${added.length} 张至本机相册${aiNote}`,
     );
+    if (shouldQueueAi) {
+      enqueueAiRecords(
+        added.map((r) => r.id),
+        { force: true },
+      );
+    } else {
+      emitAiQueueUpdate();
+    }
   }
   return added;
 }
@@ -276,7 +463,7 @@ export async function ingestUploadedFiles(
 export async function analyzeExistingRecord(
   record: PhotoRecord,
   notify: (msg: string) => void,
-  silentLocalOnly = false,
+  silentMode = false,
 ): Promise<boolean> {
   try {
     const resolvedUrl = await resolveRenderableImageUrl(record.source);
@@ -291,7 +478,7 @@ export async function analyzeExistingRecord(
         colorTone: optical.colorTone,
       });
       await savePersistedAlbum(records);
-      if (!silentLocalOnly) {
+      if (!silentMode) {
         notify(
           "已提取本地光谱与指纹；在设置 (⌘,) 填入 AMD Radeon Cloud / AI Key 后可自动打标与分轨",
         );
@@ -299,7 +486,9 @@ export async function analyzeExistingRecord(
       return true;
     }
 
-    notify(`正在使用 ${aiConfig.model} 解析「${record.title}」…`);
+    if (!silentMode) {
+      notify(`正在解析「${record.title}」（含自动退避重试与备线兜底）…`);
+    }
     const aiRes = await analyzeImageWithAi(
       optical.visionDataUrl,
       archiveColumns,
@@ -315,9 +504,10 @@ export async function analyzeExistingRecord(
     const baseFindings = (record.findings ?? []).filter(
       (f) => !f.startsWith("AI 光学分轨："),
     );
+    const routeTag = aiRes.usedRoute ? ` [${aiRes.usedRoute}]` : "";
     const nextFindings = [
       ...baseFindings,
-      `AI 光学分轨：${nextCategory}${aiRes.tags.length ? ` · ${aiRes.tags.join(" / ")}` : ""}`,
+      `AI 光学分轨：${nextCategory}${aiRes.tags.length ? ` · ${aiRes.tags.join(" / ")}` : ""}${routeTag}`,
     ];
     const nextTags = Array.from(
       new Set([...(record.tags ?? []), ...aiRes.tags]),
@@ -335,17 +525,28 @@ export async function analyzeExistingRecord(
       category: nextCategory,
       findings: nextFindings,
       aiAnalyzed: true,
+      aiStatus: "done",
+      aiError: undefined,
     });
     await savePersistedAlbum(records);
-    notify(
-      nextCategory !== prevCategory
-        ? `AI 解析完成：已更新标签并归入「${nextCategory}」轨道`
-        : `AI 解析完成：已更新「${record.title}」的标签与观测备注`,
-    );
+    if (!silentMode) {
+      notify(
+        nextCategory !== prevCategory
+          ? `AI 解析完成：已归入「${nextCategory}」轨道${routeTag}`
+          : `AI 解析完成：已更新「${record.title}」标签与备注${routeTag}`,
+      );
+    }
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    notify(`光学解析失败：${msg}`);
+    updatePhotoRecord(record.id, {
+      aiStatus: "failed",
+      aiError: msg.slice(0, 180),
+    });
+    await savePersistedAlbum(records);
+    if (!silentMode) {
+      notify(`光学解析失败（已记录断点，可稍后重试）：${msg}`);
+    }
     return false;
   }
 }
@@ -390,6 +591,7 @@ export async function importAlbumBackup(
     }
     replaceAllRecords(list);
     await savePersistedAlbum(records);
+    emitAiQueueUpdate();
     onReload();
     notify(`已成功导入 ${list.length} 条影像档案`);
   } catch {
@@ -476,6 +678,8 @@ export function renderAiSettingsMarkup(cfg: AiConfig, models: string[]): string 
   const providerId: AiProviderId =
     cfg.providerId in AI_PROVIDER_PRESETS ? cfg.providerId : "amd_radeon_cloud";
   const preset = AI_PROVIDER_PRESETS[providerId];
+  const keyCount = parseApiKeys(cfg.apiKey).length;
+  const hasFallback = Boolean(cfg.fallbackBaseUrl.trim() && cfg.fallbackModel.trim());
   const datalistOptions = models
     .map((id) => `<option value="${escapeHtml(id)}"></option>`)
     .join("");
@@ -496,8 +700,8 @@ export function renderAiSettingsMarkup(cfg: AiConfig, models: string[]): string 
     <div class="ai-settings-box" id="ai-settings-box">
       <div class="ai-settings-head">
         <div>
-          <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">OPTICAL AI ENGINE // 视觉 AI 自动打标与 3D 轨道分流</div>
-          <div style="font-size:12px;opacity:0.78;margin-top:3px;">兼容 AMD Radeon Cloud (Token Factory)、NVIDIA NIM 与任意 OpenAI 多模态接口；API Key 以 <code>0600</code> 权限仅保存在本机。</div>
+          <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">OPTICAL AI ENGINE // 视觉 AI · 防限流队列与备线兜底</div>
+          <div style="font-size:12px;opacity:0.78;margin-top:3px;">针对低 RPM 接口内置后台匀速队列、<code>429</code> 指数退避重试、多 Key 轮询与备用线路自动切换；Key 仅以 <code>0600</code> 权限保存在本机。</div>
         </div>
       </div>
 
@@ -518,20 +722,56 @@ export function renderAiSettingsMarkup(cfg: AiConfig, models: string[]): string 
           <input id="ai-input-base-url" type="text" value="${escapeHtml(cfg.baseUrl)}" placeholder="${escapeHtml(preset.baseUrl)}" />
         </label>
         <label>
-          <span>API KEY（本地 Ollama 可留空）</span>
-          <input id="ai-input-api-key" type="password" value="${escapeHtml(cfg.apiKey)}" placeholder="${escapeHtml(preset.keyPlaceholder)}" />
-        </label>
-        <label>
           <span>视觉模型 / VISION MODEL</span>
           <input id="ai-input-model" type="text" list="ai-model-datalist" value="${escapeHtml(cfg.model)}" placeholder="${escapeHtml(preset.defaultModel)}" />
           <datalist id="ai-model-datalist">${datalistOptions}</datalist>
+        </label>
+        <div class="ai-rate-pair">
+          <label>
+            <span>限流速率 / RPM (0=不限)</span>
+            <input id="ai-input-rpm" type="number" min="0" max="60" value="${cfg.rpmLimit}" />
+          </label>
+          <label>
+            <span>429 退避重试 / RETRIES</span>
+            <input id="ai-input-retries" type="number" min="0" max="5" value="${cfg.maxRetries}" />
+          </label>
+        </div>
+        <label class="ai-span-full">
+          <span>API KEY 池（每行一个自动轮询防限流${keyCount > 1 ? ` · 当前 ${keyCount} 个 Key` : ""} · 本地 Ollama 可留空）</span>
+          <textarea id="ai-input-api-key" rows="2" spellcheck="false" autocomplete="off" placeholder="${escapeHtml(preset.keyPlaceholder)}（可换行填入多个 Key 自动轮询）">${escapeHtml(cfg.apiKey)}</textarea>
         </label>
       </div>
 
       ${quickSelect ? `<div class="ai-model-quick">${quickSelect}</div>` : ""}
 
+      <details class="ai-fallback-details" ${hasFallback ? "open" : ""}>
+        <summary>备用线路自动兜底（主接口撞限流 / 断连时无缝切换）${hasFallback ? " · 已配置" : ""}</summary>
+        <div class="ai-fallback-body">
+          <div class="ai-fallback-presets">
+            <span>快捷填入：</span>
+            <button type="button" data-ai-fallback-preset="nvidia_nim">NVIDIA NIM</button>
+            <button type="button" data-ai-fallback-preset="ollama">本机 Ollama (零限流)</button>
+            <button type="button" data-ai-fallback-preset="clear">清空备线</button>
+          </div>
+          <div class="ai-settings-grid" style="margin-top:8px;">
+            <label>
+              <span>备用 BASE URL</span>
+              <input id="ai-input-fallback-url" type="text" value="${escapeHtml(cfg.fallbackBaseUrl)}" placeholder="https://integrate.api.nvidia.com/v1 或 http://localhost:11434/v1" />
+            </label>
+            <label>
+              <span>备用视觉模型 / MODEL</span>
+              <input id="ai-input-fallback-model" type="text" value="${escapeHtml(cfg.fallbackModel)}" placeholder="meta/llama-3.2-11b-vision-instruct 或 qwen2.5vl:7b" />
+            </label>
+            <label class="ai-span-full">
+              <span>备用 API KEY（支持逗号分隔多 Key · 本地 Ollama 留空即可）</span>
+              <input id="ai-input-fallback-key" type="password" value="${escapeHtml(cfg.fallbackApiKey)}" placeholder="nvapi-... 或留空（本地 Ollama）" />
+            </label>
+          </div>
+        </div>
+      </details>
+
       <div class="ai-check-row">
-        <label><input id="ai-opt-enabled" type="checkbox" ${cfg.enabled ? "checked" : ""} /><span>上传时自动 AI 解析打标与 OCR</span></label>
+        <label><input id="ai-opt-enabled" type="checkbox" ${cfg.enabled ? "checked" : ""} /><span>上传后自动加入后台 AI 队列</span></label>
         <label><input id="ai-opt-route" type="checkbox" ${cfg.autoRouteTrack ? "checked" : ""} /><span>按识别内容自动归入对应 3D 轨道</span></label>
         <label><input id="ai-opt-dedup" type="checkbox" ${cfg.dedupEnabled ? "checked" : ""} /><span>上传前本地 dHash 指纹去重</span></label>
       </div>
@@ -634,6 +874,7 @@ export {
   loadAiConfig,
   logoutBili,
   openLocalDataDir,
+  parseApiKeys,
   saveAiConfig,
   saveBiliCookie,
   removePhotoRecord,

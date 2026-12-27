@@ -357,7 +357,21 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   model: AI_PROVIDER_PRESETS.amd_radeon_cloud.defaultModel,
   autoRouteTrack: true,
   dedupEnabled: true,
+  rpmLimit: 5,
+  maxRetries: 3,
+  fallbackBaseUrl: "",
+  fallbackApiKey: "",
+  fallbackModel: "",
 };
+
+export function parseApiKeys(raw: string): string[] {
+  const out: string[] = [];
+  for (const part of raw.split(/[\r\n,;]+/)) {
+    const trimmed = part.trim();
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+  }
+  return out;
+}
 
 const AI_CONFIG_STORAGE_KEY = "rhine-optics-ai-config";
 
@@ -407,6 +421,10 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   throw new Error("无法从模型响应中解析合法 JSON，请重试或更换视觉模型");
 }
 
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function loadAiConfig(): Promise<AiConfig> {
   if (isTauriDesktop()) {
     try {
@@ -447,7 +465,8 @@ export async function listAiModels(
   }
   const base = normalizeBaseUrl(baseUrl);
   if (!base) throw new Error("请先填写 API Base URL");
-  const key = apiKey.trim();
+  const keys = parseApiKeys(apiKey);
+  const key = keys[0] ?? "";
   if (!key && !isLocalhostBaseUrl(base)) {
     throw new Error("请先填写 API Key 再拉取模型列表");
   }
@@ -470,6 +489,8 @@ export async function listAiModels(
   return [...vision, ...other];
 }
 
+let browserKeyCursor = 0;
+
 export async function analyzeImageWithAi(
   imageDataUrl: string,
   categories: string[],
@@ -485,76 +506,157 @@ export async function analyzeImageWithAi(
     });
   }
   const cfg = overrideConfig ?? (await loadAiConfig());
-  const base = normalizeBaseUrl(cfg.baseUrl);
-  if (!base) throw new Error("请先填写 AI API Base URL");
-  if (!cfg.model.trim()) throw new Error("请先选择或填写视觉模型名称");
-  const key = cfg.apiKey.trim();
-  if (!key && !isLocalhostBaseUrl(base)) {
-    throw new Error("请先填写 AI API Key");
-  }
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  if (key) headers.Authorization = `Bearer ${key}`;
-  const trackList = categories.join("、");
-  const resp = await fetch(`${base}/chat/completions`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
+  const routes: Array<{ label: string; baseUrl: string; model: string; keys: string[] }> = [];
+
+  const primaryBase = normalizeBaseUrl(cfg.baseUrl);
+  const primaryKeys = parseApiKeys(cfg.apiKey);
+  if (
+    primaryBase &&
+    cfg.model.trim() &&
+    (primaryKeys.length > 0 || isLocalhostBaseUrl(primaryBase))
+  ) {
+    routes.push({
+      label: "主线路",
+      baseUrl: primaryBase,
       model: cfg.model.trim(),
-      temperature: 0.2,
-      max_tokens: 512,
-      messages: [
-        {
-          role: "system",
-          content: `你是「莱茵生命光学影像档案库」的图像编目专家。请观察图片内容，并严格只返回一段合法 JSON 对象，不要包含 Markdown 代码块或多余文字：title(简短中文标题<=16字), category(必须从以下原样选一个：${trackList}), tags(3-5个标签字符串数组), abstract(一句20-60字光学观测备注), ocrText(图内可见文字或空字符串)。`,
-        },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: `原始文件名：${filename}。请分析图像并输出 JSON。` },
-            { type: "image_url", image_url: { url: imageDataUrl } },
-          ],
-        },
-      ],
-    }),
-  });
-  if (!resp.ok) {
-    throw new Error(`AI 接口返回错误 (HTTP ${resp.status})`);
+      keys: primaryKeys.length > 0 ? primaryKeys : [""],
+    });
   }
-  const data = (await resp.json()) as {
-    choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
-  };
-  const rawContent = data.choices?.[0]?.message?.content;
-  const text =
-    typeof rawContent === "string"
-      ? rawContent
-      : Array.isArray(rawContent)
-        ? rawContent.map((p) => p.text ?? "").join("")
-        : "";
-  if (!text) throw new Error("模型返回内容为空");
-  const parsed = extractJsonObject(text);
-  const title =
-    typeof parsed.title === "string" && parsed.title.trim()
-      ? parsed.title.trim()
-      : undefined;
-  const category =
-    typeof parsed.category === "string" &&
-    categories.includes(parsed.category.trim())
-      ? parsed.category.trim()
-      : undefined;
-  const tags = Array.isArray(parsed.tags)
-    ? parsed.tags
-        .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
-        .map((s) => s.trim())
-        .slice(0, 6)
-    : [];
-  const abstract =
-    typeof parsed.abstract === "string" && parsed.abstract.trim()
-      ? parsed.abstract.trim()
-      : undefined;
-  const ocrRaw = parsed.ocrText ?? parsed.ocr_text;
-  const ocrText =
-    typeof ocrRaw === "string" && ocrRaw.trim() ? ocrRaw.trim() : undefined;
-  return { title, category, tags, abstract, ocrText };
+
+  const fbBase = normalizeBaseUrl(cfg.fallbackBaseUrl);
+  const fbKeys = parseApiKeys(cfg.fallbackApiKey);
+  if (
+    fbBase &&
+    cfg.fallbackModel.trim() &&
+    (fbKeys.length > 0 || isLocalhostBaseUrl(fbBase))
+  ) {
+    routes.push({
+      label: "备用线路",
+      baseUrl: fbBase,
+      model: cfg.fallbackModel.trim(),
+      keys: fbKeys.length > 0 ? fbKeys : [""],
+    });
+  }
+
+  if (routes.length === 0) {
+    throw new Error("请先在设置中填写有效的 AI 接口地址、模型与 API Key");
+  }
+
+  const trackList = categories.join("、");
+  const maxRetries = Math.max(0, Math.min(5, Math.round(cfg.maxRetries ?? 3)));
+  let lastError = "AI 请求失败";
+
+  for (const route of routes) {
+    const startIdx = browserKeyCursor++ % route.keys.length;
+    let keyOffset = 0;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const key = route.keys[(startIdx + keyOffset) % route.keys.length];
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (key) headers.Authorization = `Bearer ${key}`;
+      try {
+        const resp = await fetch(`${route.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: route.model,
+            temperature: 0.2,
+            max_tokens: 512,
+            messages: [
+              {
+                role: "system",
+                content: `你是「莱茵生命光学影像档案库」的图像编目专家。请观察图片内容，并严格只返回一段合法 JSON 对象，不要包含 Markdown 代码块或多余文字：title(简短中文标题<=16字), category(必须从以下原样选一个：${trackList}), tags(3-5个标签字符串数组), abstract(一句20-60字光学观测备注), ocrText(图内可见文字或空字符串)。`,
+              },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: `原始文件名：${filename}。请分析图像并输出 JSON。` },
+                  { type: "image_url", image_url: { url: imageDataUrl } },
+                ],
+              },
+            ],
+          }),
+        });
+        if (!resp.ok) {
+          lastError = `${route.label} HTTP ${resp.status}`;
+          if (resp.status === 401 || resp.status === 403) {
+            keyOffset++;
+            if (keyOffset >= route.keys.length) break;
+            continue;
+          }
+          if (
+            resp.status === 429 ||
+            resp.status === 408 ||
+            (resp.status >= 500 && resp.status < 600)
+          ) {
+            if (attempt >= maxRetries) break;
+            const retryAfterRaw = Number(resp.headers.get("retry-after"));
+            const waitSec =
+              Number.isFinite(retryAfterRaw) && retryAfterRaw > 0
+                ? Math.min(45, Math.max(2, Math.ceil(retryAfterRaw)))
+                : Math.min(30, 5 * 2 ** Math.min(attempt, 3));
+            if (route.keys.length > 1) {
+              keyOffset++;
+              await sleepMs(1000);
+            } else {
+              await sleepMs(waitSec * 1000);
+            }
+            continue;
+          }
+          break;
+        }
+        const data = (await resp.json()) as {
+          choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+        };
+        const rawContent = data.choices?.[0]?.message?.content;
+        const text =
+          typeof rawContent === "string"
+            ? rawContent
+            : Array.isArray(rawContent)
+              ? rawContent.map((p) => p.text ?? "").join("")
+              : "";
+        if (!text) throw new Error("模型返回内容为空");
+        const parsed = extractJsonObject(text);
+        const title =
+          typeof parsed.title === "string" && parsed.title.trim()
+            ? parsed.title.trim()
+            : undefined;
+        const category =
+          typeof parsed.category === "string" &&
+          categories.includes(parsed.category.trim())
+            ? parsed.category.trim()
+            : undefined;
+        const tags = Array.isArray(parsed.tags)
+          ? parsed.tags
+              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+              .map((s) => s.trim())
+              .slice(0, 6)
+          : [];
+        const abstract =
+          typeof parsed.abstract === "string" && parsed.abstract.trim()
+            ? parsed.abstract.trim()
+            : undefined;
+        const ocrRaw = parsed.ocrText ?? parsed.ocr_text;
+        const ocrText =
+          typeof ocrRaw === "string" && ocrRaw.trim() ? ocrRaw.trim() : undefined;
+        return {
+          title,
+          category,
+          tags,
+          abstract,
+          ocrText,
+          usedRoute: `${route.label} · ${route.model}`,
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        if (attempt < maxRetries) {
+          await sleepMs(Math.min(30, 5 * 2 ** Math.min(attempt, 3)) * 1000);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  throw new Error(routes.length > 1 ? `主/备线路均失败：${lastError}` : lastError);
 }

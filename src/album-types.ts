@@ -18,6 +18,8 @@ export type ColorTone =
 
 export type AiProviderId = "amd_radeon_cloud" | "nvidia_nim" | "custom";
 
+export type AiStatus = "pending" | "done" | "failed";
+
 export interface AiConfig {
   enabled: boolean;
   providerId: AiProviderId;
@@ -26,6 +28,11 @@ export interface AiConfig {
   model: string;
   autoRouteTrack: boolean;
   dedupEnabled: boolean;
+  rpmLimit: number;
+  maxRetries: number;
+  fallbackBaseUrl: string;
+  fallbackApiKey: string;
+  fallbackModel: string;
 }
 
 export interface AiAnalysisResult {
@@ -34,6 +41,7 @@ export interface AiAnalysisResult {
   tags: string[];
   abstract?: string;
   ocrText?: string;
+  usedRoute?: string;
 }
 
 export interface PhotoRecord {
@@ -81,6 +89,10 @@ export interface PhotoRecord {
   ocrText?: string;
   /** True if analyzed by vision AI */
   aiAnalyzed?: boolean;
+  /** Background AI queue checkpoint status */
+  aiStatus?: AiStatus;
+  /** Last AI error summary when failed */
+  aiError?: string;
 }
 
 export interface BiliAccount {

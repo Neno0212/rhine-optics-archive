@@ -167,6 +167,8 @@ export function updatePhotoRecord(
       | "colorTone"
       | "dhash"
       | "aiAnalyzed"
+      | "aiStatus"
+      | "aiError"
       | "findings"
     >
   >,
@@ -187,6 +189,8 @@ export function updatePhotoRecord(
   if (patch.colorTone !== undefined) rec.colorTone = patch.colorTone;
   if (patch.dhash !== undefined) rec.dhash = patch.dhash;
   if (patch.aiAnalyzed !== undefined) rec.aiAnalyzed = patch.aiAnalyzed;
+  if (patch.aiStatus !== undefined) rec.aiStatus = patch.aiStatus;
+  if ("aiError" in patch) rec.aiError = patch.aiError;
   if (patch.findings !== undefined) rec.findings = patch.findings;
   return rec;
 }

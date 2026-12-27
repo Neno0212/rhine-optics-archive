@@ -1,11 +1,14 @@
 use crate::storage::{load_ai_config, save_ai_config, StoredAiConfig};
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RETRY_AFTER};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tauri::AppHandle;
 use url::Url;
+
+static KEY_CURSOR: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -16,10 +19,44 @@ pub struct AiAnalysisDto {
     #[serde(rename = "abstract")]
     pub abstract_text: Option<String>,
     pub ocr_text: Option<String>,
+    pub used_route: Option<String>,
+}
+
+struct AiRoute {
+    label: &'static str,
+    base_url: String,
+    model: String,
+    keys: Vec<String>,
+}
+
+enum AttemptOutcome {
+    Success(AiAnalysisDto),
+    Retryable {
+        message: String,
+        retry_after_secs: Option<u64>,
+        rotate_key: bool,
+    },
+    SwitchKey {
+        message: String,
+    },
+    SwitchRoute {
+        message: String,
+    },
 }
 
 fn normalize_base_url(raw: &str) -> String {
     raw.trim().trim_end_matches('/').to_string()
+}
+
+fn parse_api_keys(raw: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    for part in raw.split(|c| matches!(c, '\n' | '\r' | ',' | ';')) {
+        let trimmed = part.trim();
+        if !trimmed.is_empty() && !keys.iter().any(|k| k == trimmed) {
+            keys.push(trimmed.to_string());
+        }
+    }
+    keys
 }
 
 fn is_localhost_url(base_url: &str) -> bool {
@@ -61,7 +98,6 @@ fn is_vision_model_id(id: &str) -> bool {
 
 fn strip_think_and_fences(raw: &str) -> String {
     let mut text = raw.to_string();
-    // Case-insensitive removal of <think>...</think> blocks
     loop {
         let low = text.to_ascii_lowercase();
         let Some(start) = low.find("<think>") else {
@@ -120,6 +156,184 @@ fn extract_message_text(choice_msg: &serde_json::Value) -> Option<String> {
     None
 }
 
+fn parse_retry_after_secs(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let raw = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
+    let secs = raw.parse::<f64>().ok()?;
+    if !secs.is_finite() || secs <= 0.0 {
+        return None;
+    }
+    Some((secs.ceil() as u64).clamp(2, 45))
+}
+
+async fn invoke_vision_once(
+    client: &Client,
+    route: &AiRoute,
+    api_key: &str,
+    system_prompt: &str,
+    filename: &str,
+    image_data_url: &str,
+    categories: &[String],
+) -> AttemptOutcome {
+    let payload = json!({
+        "model": route.model,
+        "temperature": 0.2,
+        "max_tokens": 512,
+        "messages": [
+            { "role": "system", "content": system_prompt },
+            {
+                "role": "user",
+                "content": [
+                    { "type": "text", "text": format!("原始文件名：{filename}。请分析此图像并输出 JSON。") },
+                    { "type": "image_url", "image_url": { "url": image_data_url } }
+                ]
+            }
+        ]
+    });
+
+    let mut req = client
+        .post(format!("{}/chat/completions", route.base_url))
+        .header(CONTENT_TYPE, "application/json");
+    if !api_key.is_empty() {
+        req = req.header(AUTHORIZATION, format!("Bearer {api_key}"));
+    }
+
+    let resp = match req.json(&payload).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            return AttemptOutcome::Retryable {
+                message: format!("{}网络超时或断开: {e}", route.label),
+                retry_after_secs: None,
+                rotate_key: false,
+            };
+        }
+    };
+
+    let status = resp.status();
+    let code = status.as_u16();
+    let retry_after_secs = parse_retry_after_secs(resp.headers());
+
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        let low = body.to_ascii_lowercase();
+
+        if code == 429 {
+            return AttemptOutcome::Retryable {
+                message: format!("{}触发 RPM 限流 (HTTP 429)", route.label),
+                retry_after_secs,
+                rotate_key: true,
+            };
+        }
+        if code == 408 || code == 500 || code == 502 || code == 503 || code == 504 || code == 529 {
+            return AttemptOutcome::Retryable {
+                message: format!("{}服务暂时繁忙 (HTTP {code})", route.label),
+                retry_after_secs,
+                rotate_key: true,
+            };
+        }
+        if code == 401 || code == 403 {
+            return AttemptOutcome::SwitchKey {
+                message: format!("{} API Key 无效或无权限 (HTTP {code})", route.label),
+            };
+        }
+        if (code == 400 || code == 422)
+            && (low.contains("image_url")
+                || low.contains("vision")
+                || low.contains("multimodal")
+                || low.contains("content")
+                || low.contains("image"))
+        {
+            return AttemptOutcome::SwitchRoute {
+                message: format!(
+                    "{}当前模型 ({}) 不支持视觉识图，请换用 Vision / VL 模型",
+                    route.label, route.model
+                ),
+            };
+        }
+        let preview: String = body.chars().take(160).collect();
+        return AttemptOutcome::SwitchRoute {
+            message: format!("{}返回错误 (HTTP {status}): {preview}", route.label),
+        };
+    }
+
+    let json_resp: serde_json::Value = match resp.json().await {
+        Ok(v) => v,
+        Err(e) => {
+            return AttemptOutcome::Retryable {
+                message: format!("{}响应 JSON 解析失败: {e}", route.label),
+                retry_after_secs: None,
+                rotate_key: false,
+            };
+        }
+    };
+
+    let msg = &json_resp["choices"][0]["message"];
+    let Some(raw_text) = extract_message_text(msg) else {
+        return AttemptOutcome::Retryable {
+            message: format!("{}返回内容为空", route.label),
+            retry_after_secs: None,
+            rotate_key: false,
+        };
+    };
+
+    let parsed = match extract_json_object(&raw_text) {
+        Ok(v) => v,
+        Err(e) => {
+            return AttemptOutcome::Retryable {
+                message: format!("{}{e}", route.label),
+                retry_after_secs: None,
+                rotate_key: false,
+            };
+        }
+    };
+
+    let title = parsed
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let category = parsed
+        .get("category")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|c| categories.iter().any(|allowed| allowed == c));
+
+    let tags: Vec<String> = parsed
+        .get("tags")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .take(6)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let abstract_text = parsed
+        .get("abstract")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let ocr_text = parsed
+        .get("ocrText")
+        .or_else(|| parsed.get("ocr_text"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    AttemptOutcome::Success(AiAnalysisDto {
+        title,
+        category,
+        tags,
+        abstract_text,
+        ocr_text,
+        used_route: Some(format!("{} · {}", route.label, route.model)),
+    })
+}
+
 #[tauri::command]
 pub fn ai_get_config(app: AppHandle) -> Result<StoredAiConfig, String> {
     load_ai_config(&app)
@@ -136,7 +350,8 @@ pub async fn ai_list_models(base_url: String, api_key: String) -> Result<Vec<Str
     if base.is_empty() {
         return Err("请先填写 API Base URL".to_string());
     }
-    let key = api_key.trim();
+    let keys = parse_api_keys(&api_key);
+    let key = keys.first().map(|s| s.as_str()).unwrap_or("");
     if key.is_empty() && !is_localhost_url(&base) {
         return Err("请先填写 API Key 再拉取模型列表".to_string());
     }
@@ -206,17 +421,48 @@ pub async fn ai_analyze_image(
         None => load_ai_config(&app)?,
     };
 
-    let base = normalize_base_url(&cfg.base_url);
-    if base.is_empty() {
-        return Err("请先在设置中填写 AI API Base URL".to_string());
+    let mut routes: Vec<AiRoute> = Vec::new();
+
+    let primary_base = normalize_base_url(&cfg.base_url);
+    let primary_model = cfg.model.trim().to_string();
+    let primary_keys = parse_api_keys(&cfg.api_key);
+    if !primary_base.is_empty()
+        && !primary_model.is_empty()
+        && (!primary_keys.is_empty() || is_localhost_url(&primary_base))
+    {
+        routes.push(AiRoute {
+            label: "主线路",
+            base_url: primary_base,
+            model: primary_model,
+            keys: if primary_keys.is_empty() {
+                vec![String::new()]
+            } else {
+                primary_keys
+            },
+        });
     }
-    let model = cfg.model.trim().to_string();
-    if model.is_empty() {
-        return Err("请先在设置中选择或填写视觉模型名称".to_string());
+
+    let fb_base = normalize_base_url(&cfg.fallback_base_url);
+    let fb_model = cfg.fallback_model.trim().to_string();
+    let fb_keys = parse_api_keys(&cfg.fallback_api_key);
+    if !fb_base.is_empty()
+        && !fb_model.is_empty()
+        && (!fb_keys.is_empty() || is_localhost_url(&fb_base))
+    {
+        routes.push(AiRoute {
+            label: "备用线路",
+            base_url: fb_base,
+            model: fb_model,
+            keys: if fb_keys.is_empty() {
+                vec![String::new()]
+            } else {
+                fb_keys
+            },
+        });
     }
-    let key = cfg.api_key.trim().to_string();
-    if key.is_empty() && !is_localhost_url(&base) {
-        return Err("请先在设置中填写 AI API Key".to_string());
+
+    if routes.is_empty() {
+        return Err("请先在设置中填写有效的 AI 接口地址、模型与 API Key（或配置本地 Ollama）".to_string());
     }
 
     let track_list = categories.join("、");
@@ -229,112 +475,77 @@ pub async fn ai_analyze_image(
         - ocrText: 图片中清晰可见的文字（若无文字则返回空字符串 \"\"）"
     );
 
-    let payload = json!({
-        "model": model,
-        "temperature": 0.2,
-        "max_tokens": 512,
-        "messages": [
-            { "role": "system", "content": system_prompt },
-            {
-                "role": "user",
-                "content": [
-                    { "type": "text", "text": format!("原始文件名：{filename}。请分析此图像并输出 JSON。") },
-                    { "type": "image_url", "image_url": { "url": image_data_url } }
-                ]
-            }
-        ]
-    });
-
     let client = build_ai_client()?;
-    let mut req = client
-        .post(format!("{base}/chat/completions"))
-        .header(CONTENT_TYPE, "application/json");
-    if !key.is_empty() {
-        req = req.header(AUTHORIZATION, format!("Bearer {key}"));
+    let max_retries = cfg.max_retries.min(5) as usize;
+    let mut errors: Vec<String> = Vec::new();
+
+    for route in &routes {
+        let key_count = route.keys.len().max(1);
+        let start_idx = KEY_CURSOR.fetch_add(1, Ordering::Relaxed) % key_count;
+        let mut key_offset = 0usize;
+        let mut attempt = 0usize;
+
+        while attempt <= max_retries {
+            let key_idx = (start_idx + key_offset) % key_count;
+            let api_key = &route.keys[key_idx];
+
+            match invoke_vision_once(
+                &client,
+                route,
+                api_key,
+                &system_prompt,
+                &filename,
+                &image_data_url,
+                &categories,
+            )
+            .await
+            {
+                AttemptOutcome::Success(dto) => return Ok(dto),
+                AttemptOutcome::SwitchRoute { message } => {
+                    errors.push(message);
+                    break;
+                }
+                AttemptOutcome::SwitchKey { message } => {
+                    errors.push(message);
+                    key_offset += 1;
+                    if key_offset >= key_count {
+                        break;
+                    }
+                    attempt += 1;
+                }
+                AttemptOutcome::Retryable {
+                    message,
+                    retry_after_secs,
+                    rotate_key,
+                } => {
+                    errors.push(message);
+                    if attempt >= max_retries {
+                        break;
+                    }
+                    attempt += 1;
+                    if rotate_key && key_count > 1 && key_offset + 1 < key_count {
+                        key_offset += 1;
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    } else {
+                        if rotate_key && key_count > 1 {
+                            key_offset += 1;
+                        }
+                        let backoff_secs = retry_after_secs
+                            .unwrap_or_else(|| (5u64 * (1u64 << (attempt - 1).min(3))).min(30));
+                        tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+                    }
+                }
+            }
+        }
     }
 
-    let resp = req
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| format!("调用视觉 AI 接口失败: {e}"))?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        let low = body.to_ascii_lowercase();
-        if status.as_u16() == 401 || status.as_u16() == 403 {
-            return Err("AI API Key 无效或无权限（HTTP 401/403）".to_string());
-        }
-        if (status.as_u16() == 400 || status.as_u16() == 422)
-            && (low.contains("image_url")
-                || low.contains("vision")
-                || low.contains("multimodal")
-                || low.contains("content")
-                || low.contains("image"))
-        {
-            return Err(
-                "当前所选模型可能不支持视觉识图，请点击「拉取可用模型」切换支持 Vision / VL 的多模态模型"
-                    .to_string(),
-            );
-        }
-        let preview: String = body.chars().take(180).collect();
-        return Err(format!("AI 接口返回错误 (HTTP {status}): {preview}"));
-    }
-
-    let json_resp: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析 AI 接口响应失败: {e}"))?;
-
-    let msg = &json_resp["choices"][0]["message"];
-    let raw_text =
-        extract_message_text(msg).ok_or("模型返回内容为空，请重试或切换其他模型".to_string())?;
-    let parsed = extract_json_object(&raw_text)?;
-
-    let title = parsed
-        .get("title")
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-
-    let category = parsed
-        .get("category")
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_string())
-        .filter(|c| categories.iter().any(|allowed| allowed == c));
-
-    let tags: Vec<String> = parsed
-        .get("tags")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|x| x.as_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .take(6)
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let abstract_text = parsed
-        .get("abstract")
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-
-    let ocr_text = parsed
-        .get("ocrText")
-        .or_else(|| parsed.get("ocr_text"))
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-
-    Ok(AiAnalysisDto {
-        title,
-        category,
-        tags,
-        abstract_text,
-        ocr_text,
+    let summary = errors
+        .last()
+        .cloned()
+        .unwrap_or_else(|| "视觉 AI 请求失败".to_string());
+    Err(if routes.len() > 1 {
+        format!("主/备线路均失败：{summary}")
+    } else {
+        summary
     })
 }

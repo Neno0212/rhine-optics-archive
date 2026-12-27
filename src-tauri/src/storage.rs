@@ -180,6 +180,16 @@ pub struct StoredAiConfig {
     pub auto_route_track: bool,
     #[serde(default = "default_true")]
     pub dedup_enabled: bool,
+    #[serde(default = "default_rpm_limit")]
+    pub rpm_limit: u32,
+    #[serde(default = "default_max_retries")]
+    pub max_retries: u32,
+    #[serde(default)]
+    pub fallback_base_url: String,
+    #[serde(default)]
+    pub fallback_api_key: String,
+    #[serde(default)]
+    pub fallback_model: String,
 }
 
 fn default_ai_provider() -> String {
@@ -198,6 +208,14 @@ fn default_true() -> bool {
     true
 }
 
+fn default_rpm_limit() -> u32 {
+    5
+}
+
+fn default_max_retries() -> u32 {
+    3
+}
+
 impl Default for StoredAiConfig {
     fn default() -> Self {
         Self {
@@ -208,6 +226,11 @@ impl Default for StoredAiConfig {
             model: default_ai_model(),
             auto_route_track: true,
             dedup_enabled: true,
+            rpm_limit: default_rpm_limit(),
+            max_retries: default_max_retries(),
+            fallback_base_url: String::new(),
+            fallback_api_key: String::new(),
+            fallback_model: String::new(),
         }
     }
 }
