@@ -1,6 +1,6 @@
 import { bootMotion } from "./boot-motion";
 import { bootMarkContour } from "./brand";
-import { themeAmount } from "./theme-ui";
+import { darkSurface } from "./theme-ui";
 import { BootLettering } from "./boot-lettering";
 
 const ns = "http://www.w3.org/2000/svg";
@@ -176,7 +176,7 @@ export class BootSequence {
     this.opacity(".welcome-panel", s.welcomePanel);
     this.opacity(".welcome-heading", 1);
     this.el(".welcome-heading").style.color =
-      themeAmount > .0001 ? "var(--theme-ink)" : `rgb(${255 * (1 - s.welcomeInk)} ${255 * (1 - s.welcomeInk)} ${255 * (1 - s.welcomeInk)})`;
+      darkSurface ? "var(--theme-ink)" : `rgb(${255 * (1 - s.welcomeInk)} ${255 * (1 - s.welcomeInk)} ${255 * (1 - s.welcomeInk)})`;
     this.opacity(".welcome-company", s.companyVisible);
     this.el(".welcome-company").style.opacity = String(
       s.companyVisible ? (s.companyMask ? 0.65 : 1) : 0,

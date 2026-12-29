@@ -279,6 +279,12 @@ await withApp(9223, async (page, capture) => {
   const click = (selector) =>
     page.locator(selector).evaluate((el) => el.click());
   await click(".catalog-filter summary");
+  assert.equal(
+    await page.locator('[data-color-filter="blue"]').getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.equal(await page.locator(".tone-sample").count(), 7);
+  await capture("10-spectrum");
   await click('[data-action="clear-facets"]');
   await click(".catalog-filter summary");
   assert.equal(await page.locator(".gallery-card").count(), samples.length);
@@ -362,13 +368,22 @@ await withApp(9223, async (page, capture) => {
     overview.visible > standard.visible && standard.visible > large.visible,
   );
   await click("#bulk-toggle-btn");
+  const destination = page.locator("#bulk-target-cat");
+  await destination.selectOption({ index: 2 });
   await click(`[data-record-id="${repairedId}"] .catalog-photo`);
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
+  assert.equal(await destination.evaluate((el) => el.selectedIndex), 2);
+  assert.equal(
+    await page.locator(".bulk-selected .catalog-photo").getAttribute("aria-pressed"),
+    "true",
+  );
+  await capture("11-selection");
   await click("[data-zoom-in]");
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
   await click(".catalog-manage");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
+  assert.equal(await destination.evaluate((el) => el.selectedIndex), 2);
   assert.equal(
     await page.locator(".gallery-grid").getAttribute("data-zoom"),
     "1",

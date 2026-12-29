@@ -5,6 +5,9 @@ const paths = {
   upload: "M12 16V3M6 9l6-6 6 6M3 15v6h18v-6",
   settings:
     "M10 2h4l.7 3 2 .9L19.5 5l2 3.5-2.3 2.1v2.8l2.3 2.1-2 3.5-2.8-.9-2 .9-.7 3h-4l-.7-3-2-.9-2.8.9-2-3.5 2.3-2.1v-2.8L2.5 8.5l2-3.5 2.8.9 2-.9zM15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0",
+  forward: "M4 12h16m-7-7 7 7-7 7",
+  open: "M5 19 19 5M7 5h12v12",
+  replay: "M20 9a8.5 8.5 0 1 0 0 6M20 3v6h-6",
   back: "M20 12H4m7-7-7 7 7 7",
   copy: "M8 8h12v13H8zM4 16V3h12",
   link: "M9 15l6-6M10 6l2-2a5.66 5.66 0 0 1 8 8l-2 2M6 10l-2 2a5.66 5.66 0 0 0 8 8l2-2",
@@ -14,7 +17,7 @@ const paths = {
   filter: "M3 8h4m4 0h10M3 16h10m4 0h4M7 6h4v4H7zM13 14h4v4h-4z",
 };
 export function icon(name: keyof typeof paths) {
-  return `<svg class="terminal-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
+  return `<svg class="terminal-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="miter" stroke-linecap="square"><path d="${paths[name]}"/></svg>`;
 }
 
 const headings = {

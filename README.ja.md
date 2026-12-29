@@ -7,7 +7,7 @@
 
 # RHINE OPTICS ARCHIVE · ライン光学映像アーカイブ
 
-『アークナイツ』特別映像「ライン生命：アクセス」に着想を得た、**macOS** 向け 3D パーソナル画像アーカイブ＆ **Bilibili 画像ホスティング** デスクトップクライアントです。
+『アークナイツ』特別映像「ライン生命：アクセス」に着想を得た、**macOS** と **Windows x64（プレビュー版）** 向けの 3D 画像アーカイブ兼 Bilibili 画像アップロードクライアントです。
 
 > **オープンソース謝辞（MIT License）**：3D 物理ベースレンダリングエンジン、すりガラス調アクリルケースモデル（`.glb`）、スタジオライティング、同期復号アニメーションは [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI)（MIT）をベースに改修しています。配色とカタログ UI は [Rhine-Music-Database](https://github.com/Rhine-Music-Database/Rhine-Music-Database)（MIT）を参考にしています。詳細は [LICENSE](LICENSE) および [NOTICE.md](NOTICE.md) をご覧ください。
 
@@ -21,7 +21,7 @@
   - **ローカルディスクキャッシュ＋403 回避プロキシ**：アップロード画像をローカルの `cache/` にも保存するため、オフライン閲覧や高速表示が可能です。
 - **快適なアルバム管理＆アップロード**：
   - ウィンドウ内への**ドラッグ＆ドロップ**、`Cmd+V` クリップボード貼り付け、`U` / `Cmd+O` ファイル選択で即座にアップロード。
-  - ビジュアルカタログ（`/` または `Cmd+K`）からワンクリックで **★ お気に入り**・**× 削除**、さらに**一括管理モード**（複数選択による一括カテゴリ移動・一括お気に入り・一括削除＋ローカルキャッシュ掃除）に対応。
+  - ビジュアルカタログ（`/` または `Cmd+K`）からワンクリックで **お気に入り**・**削除**、さらに**一括管理モード**（複数選択による一括カテゴリ移動・一括お気に入り・一括削除＋ローカルキャッシュ掃除）に対応。
   - 「アカウント＆設定」（`Cmd+,`）から **5 つのアルバムカテゴリ名を自由にリネーム**可能。JSON バックアップのエクスポート／インポートにも対応。
   - 詳細画面の **2×2 コピーマトリクス**：直リンク、Markdown、`no-referrer` 付き HTML、外部プロキシ URL をワンクリックコピー。
 - **光学 AI エンジン（任意・低 RPM 耐障害キュー）**：
@@ -31,20 +31,22 @@
 - **macOS ネイティブ最適化**：
   - 没入感のある Overlay タイトルバー、Apple 基準のスーパー楕円アイコン、ネイティブショートカット（`Cmd+,` / `Cmd+O` / `Cmd+K` / `Cmd+W`）、バックグラウンド時の自動 GPU 省電力スロットリング。
 
-## ダウンロード＆インストール（macOS）
+## ゲームパッドとアルバム操作
 
-**[Releases](https://github.com/Neno0212/rhine-optics-archive/releases)** ページからユニバーサル版（Apple Silicon M1〜M4 / Intel Mac 両対応）をダウンロードしてください：
+標準マッピングのコントローラーでは、X / □ でアルバム一覧、Y / △ でお気に入りを開きます。ショルダーボタンでカテゴリを切り替え、トリガーでサムネイルの大きさを調整できます。一覧で X / □ を押すと色とタグで絞り込めます。詳細画面の色見本を選ぶと、16 進カラーコードをコピーできます。
 
-- **macOS Universal**：`Rhine-Optics-Archive-macOS-Universal.dmg`
+![Rhine Optics Archive](docs/catalog-v0.1.12.png)
 
-> **データ永続化について**：アルバム索引・ローカルキャッシュ・ログイン情報は `~/Library/Application Support/com.rhineoptics.archive/` に保存されます。上書きアップデートや再インストールを行ってもデータは消えません。
+## ダウンロードとインストール
 
-### 初回起動時の注意（未署名オープンソースビルド）
-初回起動時に「開発元を確認できない」等の警告が出た場合は、`アプリケーション` フォルダへ移動後、ターミナルで一度だけ以下を実行してください：
+[最新版](https://github.com/Neno0212/rhine-optics-archive/releases/latest)をダウンロードし、`SHA256SUMS.txt` で照合してください。更新前にデータをバックアップして旧版を終了してください。macOS 12 以降（Apple Silicon / Intel）向けはアドホック署名済みで、Apple の公証は受けていません。Windows プレビュー版は未署名です。Windows では Cmd の代わりに Ctrl を使います。
 
-```bash
-xattr -cr "/Applications/Rhine Optics Archive.app"
-```
+- **macOS Universal** — `Rhine-Optics-Archive-macOS-Universal.dmg`
+- **Windows x64 Preview** — `Rhine-Optics-Archive-Windows-x64-Preview.exe`
+
+アプリのデータフォルダは macOS では `~/Library/Application Support/com.rhineoptics.archive/`、Windows では `%APPDATA%\com.rhineoptics.archive\` にあります。バックアップには認証情報が含まれる場合があるため、安全な場所に保管してください。
+
+macOS が警告を表示する場合は、配布元とチェックサムを確認し、[Apple の案内](https://support.apple.com/ja-jp/guide/mac-help/mh40616/mac)を参照してください。
 
 ## ショートカット一覧
 

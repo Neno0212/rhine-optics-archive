@@ -19,10 +19,15 @@ const letters = {
   "1": "M.6 2.2 3.1 0V9M.6 9H5.6",
   "2": "M0 2.2C.6 -1.3 6 -.7 6 2.3Q6 3.7 4.5 5L0 9H6",
 };
+const shoulderOutlines = {
+  upper: { L: "1,8 7,2 33,2 33,22 1,22", R: "1,2 27,2 33,8 33,22 1,22" },
+  lower: { L: "1,2 33,2 33,22 7,22 1,16", R: "1,2 33,2 33,16 27,22 1,22" },
+};
 function shoulder(side: "L" | "R", suffix: "B" | "T" | "1" | "2") {
+  const row = suffix === "T" || suffix === "2" ? "lower" : "upper";
   return glyph(
     side + suffix,
-    `<rect x="1" y="2" width="32" height="20" fill="currentColor" stroke="none"/>
+    `<polygon points="${shoulderOutlines[row][side]}" fill="currentColor" stroke="none"/>
     <g transform="translate(9 7.5)" stroke="var(--theme-panel)" stroke-width="1.9">
       <path d="${letters[side]}"/><path transform="translate(10 0)" d="${letters[suffix]}"/>
     </g>`,
@@ -37,21 +42,23 @@ function stick(side: "L" | "R") {
 }
 export function glyphsFor(family: PadFamily) {
   const ps = family === "ps";
+  // PS contours span y=5..19 after scaling. Before scale, the square caps
+  // extend the cross by √2 and the 60° miter extends the apex by 2 units.
   return {
     accept: ps
-      ? face("交叉", "M7.5 7.5L16.5 16.5M7.5 16.5L16.5 7.5")
+      ? face("交叉", "M7.164 7.164L16.836 16.836M7.164 16.836L16.836 7.164")
       : face("A", "M7.4 17.2 11.6 6.8H12.4L16.6 17.2M9.1 13.8H14.9"),
     back: ps
-      ? face("圆圈", "M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0")
+      ? face("圆圈", "M17.25 12a5.25 5.25 0 1 1-10.5 0 5.25 5.25 0 1 1 10.5 0")
       : face(
           "B",
           "M8 6.8H12.2C16.7 6.8 16.7 11.8 12.2 11.8H8M12.2 11.8C17.2 11.8 17.2 17.2 12.2 17.2H8V6.8",
         ),
     west: ps
-      ? face("方块", "M6.9 6.9H17.1V17.1H6.9Z")
+      ? face("方块", "M6.75 6.75H17.25V17.25H6.75Z")
       : face("X", "M8 6.9 16 17.1M16 6.9 8 17.1"),
     north: ps
-      ? face("三角", "M12 5.7 18.4 17.1H5.6Z")
+      ? face("三角", "M12 7.75 17.485 17.25H6.515Z")
       : face("Y", "M7.5 6.8 12 12.5 16.5 6.8M12 12.5V17.2"),
     prev: shoulder("L", ps ? "1" : "B"),
     next: shoulder("R", ps ? "1" : "B"),

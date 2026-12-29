@@ -92,7 +92,7 @@ import {
   type BiliAccount,
   type ColorTone,
 } from "./album-types";
-import { galleryMarkup, galleryCard, syncGalleryFilters } from "./gallery";
+import { emptyGalleryMarkup, galleryMarkup, galleryCard, syncGalleryFilters } from "./gallery";
 import {
   AI_PROVIDER_PRESETS,
   analyzeExistingRecord,
@@ -172,7 +172,7 @@ $("#stage").innerHTML = `
   <svg id="inspection-marks" viewBox="0 0 1920 1080" aria-hidden="true"><path id="inspection-lines"/><g id="inspection-corners"></g><circle id="inspection-point" r="1.8"/></svg>
   <div id="inspection-text" aria-hidden="true">OPTICAL VAULT:<strong>PRIVATE ALBUM RECORD</strong></div>
   <section id="archive-ui" class="archive-ui" aria-label="影像档案选择">
-    <div class="archive-callout"><div class="eyebrow">OPTICS ARCHIVE <span>/</span> <span id="archive-category">精选档案</span></div><button class="file-title" data-action="open">SPECIMEN: <span id="selected-title">孤星轨道 · 蓝移观测</span><span class="file-open">↗</span></button><div class="callout-rule"><i></i></div><div class="file-summary"><span id="selected-id">PHOTO ID　X-<span id="selected-code">001</span></span><span id="selected-clearance">WEBP</span></div><div class="callout-actions"><button class="read-file" data-action="open">查看图像详情 <span>→</span></button><button class="quick-copy-link" data-action="quick-copy-raw">复制直链</button></div></div>
+    <div class="archive-callout"><div class="eyebrow">OPTICS ARCHIVE <span>/</span> <span id="archive-category">精选档案</span></div><button class="file-title" data-action="open">SPECIMEN: <span id="selected-title">孤星轨道 · 蓝移观测</span><span class="file-open">${icon("open")}</span></button><div class="callout-rule"><i></i></div><div class="file-summary"><span id="selected-id">PHOTO ID　X-<span id="selected-code">001</span></span><span id="selected-clearance">WEBP</span></div><div class="callout-actions"><button class="read-file" data-action="open">查看图像详情 <span>${icon("forward")}</span></button><button class="quick-copy-link" data-action="quick-copy-raw">复制直链</button></div></div>
     <div id="hover-label" class="hover-label" hidden>X-<span id="hover-code">001</span> / <span id="hover-title"></span></div>
     <div class="archive-counter"><span class="tiny-label">PHOTO / SELECT</span><div><span id="selected-number">01</span><i>/</i><span class="count-total">02</span></div></div>
     <div class="archive-navigation"><button data-action="prev" aria-label="上一张图像">↑</button><div id="file-ticks" class="file-ticks"></div><button data-action="next" aria-label="下一张图像">↓</button></div>
@@ -180,12 +180,12 @@ $("#stage").innerHTML = `
     <div class="archive-hint"><kbd>←</kbd> <kbd>→</kbd> 切相册 <span>／</span> <kbd>↑</kbd> <kbd>↓</kbd> 切照片 <span>／</span> <kbd>ENTER</kbd> 解密详情 <span>／</span> <kbd>${shortcutModifier}V</kbd> 贴图上传</div>
   </section>
   <section id="detail-ui" class="detail-ui" aria-label="图像档案详情" hidden>
-    <button class="back-button" data-action="back">← <span>返回相册</span><small>ESC</small></button>
-    <div class="object-caption"><span id="object-id">NO.001</span><div>RHINE OPTICS VAULT</div><small>拖动旋转 <span>↔</span></small><button class="viewer-open" data-action="model-viewer">360° 查看档案盒 <span>↗</span></button></div>
+    <button class="back-button" data-action="back">${icon("back")} <span>返回相册</span><small>ESC</small></button>
+    <div class="object-caption"><span id="object-id">NO.001</span><div>RHINE OPTICS VAULT</div><small>拖动旋转 <span>↔</span></small><button class="viewer-open" data-action="model-viewer">360° 查看档案盒 ${icon("open")}</button></div>
     <article id="detail-content" class="detail-content"></article>
   </section>
   <div class="powered">POWERED BY <b>RHINE OPTICS</b><i></i></div>
-  <footer class="system-footer"><span><i class="status-light"></i> <span id="footer-bili-status">LOCAL VAULT READY</span></span><span id="ai-queue-pill" class="ai-queue-pill" hidden></span><span>PRIVATE ALBUM <i>／</i> <span id="clock">00:00:00</span></span><button data-action="replay" title="重播莱茵开场动画">重播开场 ↗</button><div data-pad-hint="archive"></div><div data-pad-hint="detail"></div></footer>
+  <footer class="system-footer"><span><i class="status-light"></i> <span id="footer-bili-status">LOCAL VAULT READY</span></span><span id="ai-queue-pill" class="ai-queue-pill" hidden></span><span>PRIVATE ALBUM <i>／</i> <span id="clock">00:00:00</span></span><button data-action="replay" title="重播莱茵开场动画">${icon("replay")}重播开场</button><div data-pad-hint="archive"></div><div data-pad-hint="detail"></div></footer>
   <div id="pwa-update-notice" class="pwa-update-notice" role="status" hidden><span>新版本已就绪</span><button data-pwa-action="update">更新并重启 ↻</button></div>
   <div id="modal-root"></div><div id="toast" class="toast" role="status"></div>
   <div id="loading" class="loading"><div class="loading-mark">${logo}</div><span>INITIALIZING OPTICAL VAULT</span><i></i></div>
@@ -221,6 +221,7 @@ let settingsOrigin: {
 } | null = null;
 let returnToGallery: (() => void) | undefined;
 let bulkMode = false;
+let bulkTargetIndex = 0;
 const bulkSelected = new Set<string>();
 let colorFilter: ColorTone | "all" = "all";
 let tagFilter = "";
@@ -726,8 +727,13 @@ function updateSelection(navigation?: ArchiveNavigation) {
     animated: motionActive("rollingNumbers") && mode === "archive",
     direction,
   });
+  const position = Math.max(1, files.indexOf(selected) + 1);
+  $(".system-footer").style.setProperty(
+    "--album-position",
+    files.length ? `${(position / files.length) * 100}%` : "0%",
+  );
   fileCounter.update({
-    value: Math.max(1, files.indexOf(selected) + 1),
+    value: position,
     animated: motionActive("rollingNumbers") && mode === "archive",
     direction:
       navigation && "axis" in navigation && navigation.axis === "row"
@@ -844,9 +850,10 @@ function renderDetail() {
 function overview() {
   const r = records[selected] ?? records[0];
   const swatches = (r.palette ?? [])
+    .filter((hex) => /^#[0-9a-f]{6}$/i.test(hex))
     .map(
       (hex) =>
-        `<button type="button" class="spectrum-swatch" data-copy-hex="${escapeHtml(hex)}" title="点击复制色值 ${escapeHtml(hex)}"><i style="background:${escapeHtml(hex)}"></i><span>${escapeHtml(hex)}</span></button>`,
+        `<button type="button" class="spectrum-swatch" data-copy-hex="${hex}" title="复制色值 ${hex}" aria-label="复制色值 ${hex}"><i style="background:${hex}"></i><span>${hex}</span></button>`,
     )
     .join("");
   const tagChips = (r.tags ?? [])
@@ -871,8 +878,8 @@ function overview() {
     <div class="panel-label">NOTES / 图像备注</div>
     <p>${escapeHtml(r.abstract)}</p>
     <div class="detail-spectrum-row">
-      <div class="detail-spectrum">${swatches || '<span class="detail-spectrum-empty">点击右侧提取本地光谱与指纹</span>'}</div>
-      <button type="button" class="detail-ai-btn" data-action="ai-analyze-current">${aiBtnLabel}</button>
+      <div class="detail-spectrum" role="group" aria-label="图像主色">${swatches || '<span class="detail-spectrum-empty">尚未提取光谱与指纹</span>'}</div>
+      <button type="button" class="detail-ai-btn" data-action="ai-analyze-current">${icon("activity")}${aiBtnLabel}</button>
     </div>
     ${aiErrorBlock}
     ${tagChips ? `<div class="detail-tags">${tagChips}</div>` : ""}
@@ -937,6 +944,14 @@ function setTab(tab: string, sound = true) {
     tabTransition.reveal($("#tab-panel"), !motionActive("surfaceTransitions"));
     audio.play("ui-tick");
   }
+}
+async function copyWithFeedback(value: string, message: string) {
+  if (!(await copyToClipboard(value))) {
+    notify("复制失败，请检查剪贴板权限后重试");
+    return;
+  }
+  audio.play("confirm");
+  notify(message);
 }
 function notify(message: string) {
   clearTimeout(toastTimer);
@@ -1113,6 +1128,9 @@ function renderModal() {
   }
   if (!isSettings && !observing) {
     bindGalleryZoom($("#search-results"));
+    const bulkTarget = $<HTMLSelectElement>("#bulk-target-cat");
+    if (bulkMode) bulkTarget.selectedIndex = bulkTargetIndex;
+    bulkTarget.onchange = () => { bulkTargetIndex = bulkTarget.selectedIndex; };
     const tags = $<HTMLSelectElement>("#catalog-tag");
     const refreshTags = () => {
       const choices = new Set<string>();
@@ -1169,16 +1187,16 @@ function syncBulkBar() {
   bar.hidden = !bulkMode;
   if (!bulkMode) return;
   const n = bulkSelected.size;
-  bar.innerHTML = `
-    <span class="bulk-count">已选 ${n} 项</span>
-    <button type="button" data-bulk-action="select-all">全选当前</button>
-    <button type="button" data-bulk-action="clear">取消全选</button>
-    <select id="bulk-target-cat" aria-label="目标分类">${archiveColumns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select>
-    <button type="button" data-bulk-action="move">移动分类</button>
-    <button type="button" data-bulk-action="fav">批量收藏</button>
-    <button type="button" data-bulk-action="ai-analyze">加入 AI 队列</button>
-    <button type="button" class="bulk-danger" data-bulk-action="delete">批量删除 (${n})</button>
-  `;
+  const hidden = n - $("#search-results").getElementsByClassName("bulk-selected").length;
+  $(".bulk-count").textContent = `已选 ${n} 项` + (hidden > 0 ? `（含筛选外 ${hidden} 项）` : "");
+  $(".bulk-danger span").textContent = `(${n})`;
+}
+function setCardSelection(card: HTMLElement, checked: boolean) {
+  const id = card.dataset.recordId!;
+  if (checked) bulkSelected.add(id);
+  else bulkSelected.delete(id);
+  card.classList.toggle("bulk-selected", checked);
+  card.querySelector(".catalog-photo")!.setAttribute("aria-pressed", String(checked));
 }
 function renderResults() {
   const results = getFilteredGalleryRecords();
@@ -1187,7 +1205,11 @@ function renderResults() {
   syncGalleryFilters(colorFilter,tagFilter);
   grid.innerHTML = results.length
     ? results.map(({r,i}) => galleryCard(r,i,saved.has(r.id),bulkSelected.has(r.id),bulkMode)).join("")
-    : `<div class="empty-results" style="grid-column:1/-1"><span>${icon(modal === "saved" ? "saved" : "album")}</span><strong>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "尚无收藏图像" : "没有匹配的图像档案"}</strong><p>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "点击图片右上角的心形图标即可收藏。" : "试试其他关键词、色系或重置筛选。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部相册 →" : "重置筛选 →"}</button></div>`;
+    : emptyGalleryMarkup(
+        { favorites: modal === "saved", filter, query: searchQuery },
+        Boolean(tagFilter || colorFilter !== "all" || privateOnly),
+      );
+  if (!results.length) paintHints();
   $("#result-count").textContent =
     `${String(results.length).padStart(2, "0")} 张图像${privateOnly ? " · 仅私人档案" : ""}`;
   syncBulkBar();
@@ -1210,7 +1232,7 @@ function updateQualitySummary() {
 function motionPreferenceNoteMarkup() {
   const preset = prefs.motionPreset;
   const allEnabled = Object.values(prefs.motion).every(Boolean);
-  return `<div id="motion-preference-note" class="motion-preference-note"><p>${motionSummary(prefs.motion)}</p><span>预设：${preset === "full" ? "完整动画" : preset === "reduced" ? "减少动画" : "自定义"} · 选择会保存在本机</span>${allEnabled ? "" : '<button data-action="enable-motion">启用完整动画并重播 ↻</button>'}</div>`;
+  return `<div id="motion-preference-note" class="motion-preference-note"><p>${motionSummary(prefs.motion)}</p><span>预设：${preset === "full" ? "完整动画" : preset === "reduced" ? "减少动画" : "自定义"} · 选择会保存在本机</span>${allEnabled ? "" : `<button data-action="enable-motion">启用完整动画并重播 ${icon("replay")}</button>`}</div>`;
 }
 function settingsMarkup() {
   const menuBar = isTauriDesktop() && !isWindows
@@ -1225,13 +1247,13 @@ function settingsMarkup() {
       <div class="bili-btn-row">
         <button class="primary" data-bili-action="export-backup">导出相册备份</button>
         <button class="secondary" data-bili-action="import-backup">导入备份</button>
-        ${isTauriDesktop() ? '<button class="secondary" data-bili-action="open-data-dir">打开数据目录 ↗</button>' : ""}
+        ${isTauriDesktop() ? `<button class="secondary" data-bili-action="open-data-dir">打开数据目录 ${icon("open")}</button>` : ""}
       </div>`,
     analysis: `${aiResumeButtonMarkup(getAiQueueSnapshot())}${renderAiSettingsMarkup(getAiConfig(), cachedAiModels)}`,
     interface: `<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}${audioSettingsMarkup(prefs)}</div>
       <label class="pad-layout"><span>手柄按键提示<small>连接手柄后按任意方向键启用</small></span><select id="pad-layout">${layoutOptions()}</select></label>
       <div class="settings-shortcuts"><span>键盘操作</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 查看详情 <kbd>U</kbd> 上传 <kbd>${shortcutModifier}V</kbd> 贴图 <kbd>/</kbd> 目录 <kbd>O</kbd> 观测台 <kbd>ESC</kbd> 返回</p></div>
-      <div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">切换全屏 ↗</button>' : ""}<button data-action="restart">重播开场动画 ↻</button></div>`,
+      <div class="settings-bottom">${document.fullscreenEnabled ? `<button data-action="fullscreen">切换全屏 ${icon("open")}</button>` : ""}<button data-action="restart">重播开场动画 ${icon("replay")}</button></div>`,
     graphics: `<div class="settings-list"><label><div><strong>性能优先</strong><span>降低三维画质和渲染分辨率，保留完整动效</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label></div>
       ${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}`,
   });
@@ -1655,10 +1677,7 @@ document.addEventListener("click", async (e) => {
   if (hexBtn) {
     e.stopPropagation();
     const hex = hexBtn.dataset.copyHex!;
-    void copyToClipboard(hex).then(() => {
-      audio.play("confirm");
-      notify(`已复制色值 ${hex}`);
-    });
+    void copyWithFeedback(hex, `已复制色值 ${hex}`);
     return;
   }
 
@@ -1668,14 +1687,16 @@ document.addEventListener("click", async (e) => {
     const act = bulkBtn.dataset.bulkAction;
     if (act === "toggle") {
       bulkMode = !bulkMode;
+      bulkTargetIndex = 0;
+      $<HTMLSelectElement>("#bulk-target-cat").selectedIndex = 0;
       bulkSelected.clear();
       renderResults();
-    } else if (act === "select-all") {
-      for (const { r } of getFilteredGalleryRecords()) bulkSelected.add(r.id);
-      renderResults();
-    } else if (act === "clear") {
-      bulkSelected.clear();
-      renderResults();
+    } else if (act === "select-all" || act === "clear") {
+      if (act === "clear") bulkSelected.clear();
+      for (const card of document.querySelectorAll<HTMLElement>(".gallery-card")) {
+        setCardSelection(card, act === "select-all");
+      }
+      syncBulkBar();
     } else if (act === "move") {
       if (bulkSelected.size === 0) {
         notify("请先点选要移动的图片");
@@ -1756,7 +1777,15 @@ document.addEventListener("click", async (e) => {
     } catch {}
     $("#saved-count").textContent = String(saved.size).padStart(2, "0");
     audio.play("confirm");
-    renderResults();
+    if (modal === "saved" && !saved.has(id)) {
+      renderResults();
+    } else {
+      const favorite = saved.has(id);
+      gridFavBtn.classList.toggle("is-saved", favorite);
+      gridFavBtn.setAttribute("aria-pressed", String(favorite));
+      gridFavBtn.title = favorite ? "取消收藏" : "收藏图像";
+      gridFavBtn.setAttribute("aria-label", gridFavBtn.title);
+    }
     return;
   }
 
@@ -1788,7 +1817,7 @@ document.addEventListener("click", async (e) => {
     e.stopPropagation();
     const rec = records[Number(gridCopyBtn.dataset.gridCopy)];
     if (rec) {
-      void copyToClipboard(rec.source).then(() => notify(`已复制直链 · ${rec.title}`));
+      void copyWithFeedback(rec.source, `已复制直链 · ${rec.title}`);
     }
     return;
   }
@@ -1798,9 +1827,8 @@ document.addEventListener("click", async (e) => {
     if (bulkMode) {
       const id = galleryCard.dataset.recordId;
       if (id) {
-        if (bulkSelected.has(id)) bulkSelected.delete(id);
-        else bulkSelected.add(id);
-        renderResults();
+        setCardSelection(galleryCard, !bulkSelected.has(id));
+        syncBulkBar();
       }
       return;
     }
@@ -1835,10 +1863,7 @@ document.addEventListener("click", async (e) => {
       html: "防裂图 HTML",
       proxy: "代理外链",
     };
-    void copyToClipboard(links[kind]).then(() => {
-      audio.play("confirm");
-      notify(`已复制 ${labels[kind]}`);
-    });
+    void copyWithFeedback(links[kind], `已复制 ${labels[kind]}`);
     return;
   }
 
@@ -1930,10 +1955,7 @@ document.addEventListener("click", async (e) => {
   if (action === "quick-copy-raw") {
     const rec = records[selected];
     if (rec) {
-      void copyToClipboard(rec.source).then(() => {
-        audio.play("confirm");
-        notify(`已复制直链 · ${rec.title}`);
-      });
+      void copyWithFeedback(rec.source, `已复制直链 · ${rec.title}`);
     }
     return;
   }
@@ -2019,7 +2041,6 @@ document.addEventListener("click", async (e) => {
   }
   if (action === "reset-search") {
     privateOnly = false;
-    modal = "search";
     searchQuery = "";
     filter = "全部档案";
     colorFilter = "all";

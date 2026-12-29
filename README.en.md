@@ -7,7 +7,7 @@
 
 # RHINE OPTICS ARCHIVE
 
-A **macOS** 3D personal visual archive & **Bilibili image host** desktop client inspired by the *Arknights* special animation *"Rhine Lab: Access"*.
+A 3D personal visual archive and Bilibili image hosting client for **macOS** and **Windows x64 (preview)**, inspired by the *Arknights* special animation *Rhine Lab: Access*.
 
 > **Open-Source Attribution (MIT License)**: The 3D physically based rendering engine, frosted acrylic cassette models (`.glb`), studio lighting, and synchronized decryption transitions are adapted from [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI) (MIT). Paper color tokens and catalog UX draw inspiration from [Rhine-Music-Database](https://github.com/Rhine-Music-Database/Rhine-Music-Database) (MIT). See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for full details.
 
@@ -21,7 +21,7 @@ A **macOS** 3D personal visual archive & **Bilibili image host** desktop client 
   - **Local Disk Cache + Anti-403 Proxy**: Uploaded images are cached locally under `cache/` for instant offline viewing and zero broken thumbnails.
 - **Fast Ingestion & Full Album Management**:
   - **Drag & drop** anywhere, paste screenshots via `Cmd+V`, or press `U` / `Cmd+O` to upload with optional WebP conversion.
-  - Visual Catalog (`/` or `Cmd+K`) with one-click card **★ Favorite** / **× Delete** actions and **Bulk Management Mode** (multi-select batch move, batch favorite, and batch delete with automatic local cache cleanup).
+  - Visual Catalog (`/` or `Cmd+K`) with one-click card **Favorite** / **Delete** actions and **Bulk Management Mode** (multi-select batch move, batch favorite, and batch delete with automatic local cache cleanup).
   - **Custom Album Categories**: Rename all 5 album columns in Account & Settings (`Cmd+,`), plus one-click JSON backup export/import.
   - **2×2 Copy Matrix** in detail view: Direct URL, Markdown, anti-hotlink HTML (`referrerpolicy="no-referrer"`), and custom proxy URL.
 - **Optical AI Engine (Optional · Low-RPM Resilient Queue)**:
@@ -31,20 +31,22 @@ A **macOS** 3D personal visual archive & **Bilibili image host** desktop client 
 - **macOS Native Polish**:
   - Borderless Overlay titlebar, Apple-spec squircle app icon, native shortcuts (`Cmd+,`, `Cmd+O`, `Cmd+K`, `Cmd+W`), and automatic 3D GPU throttling when unfocused or behind modals.
 
-## Download & Installation (macOS)
+## Gamepad navigation and gallery controls
 
-Grab the Universal macOS installer (supports both **Apple Silicon M1–M4** and **Intel Mac**) from **[Releases](https://github.com/Neno0212/rhine-optics-archive/releases)**:
+With a standard-mapped controller, press X / □ to open the catalog or Y / △ for favorites. Use the shoulder buttons to switch categories and the triggers to change thumbnail size. Press X / □ in the catalog to filter by color and tag. Select a color in the detail view to copy its hex value.
 
-- **macOS Universal**: `Rhine-Optics-Archive-macOS-Universal.dmg`
+![Rhine Optics Archive](docs/catalog-v0.1.12.png)
 
-> **Data Persistence**: Your album index, local image cache, and credentials live in `~/Library/Application Support/com.rhineoptics.archive/`. Upgrading or reinstalling the `.app` preserves all uploaded records.
+## Download and installation
 
-### First Launch Note (Unsigned Open-Source Build)
-If macOS reports the app cannot be verified on first launch, drag it to `/Applications` and run once in Terminal:
+[Download the latest release](https://github.com/Neno0212/rhine-optics-archive/releases/latest) and verify the installer against `SHA256SUMS.txt`. Back up your data and quit the previous version before upgrading. The macOS 12+ build supports Apple Silicon and Intel and uses an ad hoc signature without Apple notarization. The Windows preview is unsigned. Use Ctrl in place of Cmd on Windows.
 
-```bash
-xattr -cr "/Applications/Rhine Optics Archive.app"
-```
+- **macOS Universal** — `Rhine-Optics-Archive-macOS-Universal.dmg`
+- **Windows x64 Preview** — `Rhine-Optics-Archive-Windows-x64-Preview.exe`
+
+Quit the previous version and back up the application data directory. On macOS, use `~/Library/Application Support/com.rhineoptics.archive/`. On Windows, use `%APPDATA%\com.rhineoptics.archive\`. Keep backups private because the directory may contain credentials.
+
+If macOS displays a warning, verify the download source and checksum before consulting [Apple’s guidance for opening an app](https://support.apple.com/guide/mac-help/mh40616/mac).
 
 ## Keyboard Shortcuts
 

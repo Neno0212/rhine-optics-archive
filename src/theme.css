@@ -1,9 +1,9 @@
-.theme-settings { padding: 16px 0; border-bottom: 1px solid #bdb8ad; display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.theme-settings { padding: 16px 0; border-bottom: var(--rule); display: flex; justify-content: space-between; align-items: center; gap: 20px; }
 .theme-settings strong { display: block; font-size: 14px; }
-.theme-settings span { display: block; margin-top: 6px; font-size: 12px; color: #77756d; }
+.theme-settings span { display: block; margin-top: 6px; font-size: 12px; color: var(--theme-muted); }
 .theme-choices { display: flex; gap: 6px; }
-.theme-choices button { min-width: 76px; min-height: 42px; border: 1px solid #a6a49c; font-size: 13px; }
-.theme-choices button[aria-pressed="true"] { background: #171713; color: #ece9e4; }
+.theme-choices button { min-width: 76px; min-height: var(--control-height); border: var(--rule); font-size: 14px; }
+.theme-choices button[aria-pressed="true"] { background: var(--theme-ink); color: var(--theme-panel); border-color: var(--theme-ink); }
 
 [data-dark-surface="true"] { color-scheme: dark; color: var(--theme-ink); background: var(--theme-paper); }
 [data-dark-surface="true"] :is(#viewport, #stage, .model-viewer, .boot-white) { background: var(--theme-paper); color: var(--theme-ink); }

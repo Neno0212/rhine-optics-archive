@@ -13,6 +13,7 @@ import {
 } from "./quality-renderer";
 import { fullMotion, type MotionPreferences } from "./motion-preferences";
 import { inputDevice, onInputDevice, padFamily } from "./gamepad";
+import { icon } from "./terminal-ui";
 import { glyphsFor, hint } from "./pad-glyphs";
 import type { PadKey } from "./pad-input";
 
@@ -112,7 +113,7 @@ export class ModelViewer {
       <div class="viewer-canvas"></div>
       <div class="scene-atmosphere viewer-atmosphere" aria-hidden="true"></div>
       <header class="viewer-header">
-        <button class="viewer-back" data-viewer="close">← <span>返回档案</span><kbd>ESC</kbd></button>
+        <button class="viewer-back" data-viewer="close">${icon("back")} <span>返回档案</span><kbd>ESC</kbd></button>
         <div class="viewer-heading"><span>RHINE LAB / OBJECT STUDY</span><h2 id="viewer-title">档案模型</h2><p id="viewer-file"></p></div>
         <span class="viewer-index">360<span>°</span></span>
       </header>
@@ -122,7 +123,7 @@ export class ModelViewer {
       <footer class="viewer-footer">
         <div class="viewer-help"><span>拖动旋转</span><span>↑ ↓ ← → 平移</span><span>滚轮缩放</span></div>
         <div class="viewer-actions"><button data-viewer="explode" aria-pressed="false"><span>＋</span> 拆解档案</button><button data-viewer="assemble" aria-pressed="true"><span>−</span> 一键重组</button></div>
-        <button class="viewer-reset" data-viewer="reset">复位视角 <span>↗</span></button>
+        <button class="viewer-reset" data-viewer="reset">复位视角 ${icon("replay")}</button>
       </footer>
       <div class="viewer-state" aria-live="polite">已组装</div>`;
     parent.appendChild(this.root);
@@ -247,7 +248,9 @@ export class ModelViewer {
     this.siblings.forEach(({ node }) => (node.inert = true));
     this.root.hidden = false;
     this.root.dataset.transition = "opening";
-    this.root.querySelector("#viewer-title")!.textContent = title;
+    const heading = this.root.querySelector<HTMLElement>("#viewer-title")!;
+    heading.textContent = title;
+    heading.title = title;
     this.root.querySelector("#viewer-file")!.textContent =
       "FILE " + id + " / INTERNAL DATABASE";
     this.spread = { value: 0, velocity: 0 };

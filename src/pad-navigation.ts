@@ -26,7 +26,9 @@ export function focusPad(el?: HTMLElement | null) {
   if (!el) return;
   el.focus({ preventScroll: true });
   if (el === document.activeElement) markCurrent(el);
-  el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // The button owns focus, but the caption belongs to its enclosing card.
+  const target = el.closest(".gallery-card") ?? el;
+  target.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 export function focusPanel(panel: HTMLElement) {
@@ -36,7 +38,7 @@ export function focusPanel(panel: HTMLElement) {
       ".catalog-photo, .empty-results button, .preference-tabs [aria-selected=true], .obs-tones button:enabled",
       panel,
     ) ??
-      query(".obs-track:enabled, .obs-footer button", panel) ??
+      query(".obs-track:enabled", panel) ??
       query(".page-back", panel),
   );
 }
@@ -247,6 +249,21 @@ export function navigatePanel(panel: HTMLElement, key: PadKey) {
     return;
   }
   if (horizontal && adjust(active, step)) return;
+  // The all-tones button spans both columns. Vertical presses follow the
+  // column of the six samples, then move on to the tag selector.
+  if (
+    popup &&
+    (key === "up" || key === "down") &&
+    active.matches("[data-color-filter]")
+  ) {
+    const tones = items(popup, "[data-color-filter]");
+    const index = tones.indexOf(active);
+    if (index > 0) {
+      const rowTarget = Math.max(0, index + step * 2);
+      focusPad(tones[rowTarget] ?? query("#catalog-tag", popup));
+      return;
+    }
+  }
   focusPad(list[(i + step + list.length) % list.length]);
 }
 

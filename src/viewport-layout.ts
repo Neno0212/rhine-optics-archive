@@ -12,8 +12,10 @@ export function viewportLayout(width: number, height: number, coarse: boolean, c
     kind: "cinematic" as const,
   };
   const portrait = width / height < 1.05;
-  const compact = portrait || width < 1100 || (coarse && height < 600);
-  const scale = compact ? 1 : height / 1080;
+  // The camera frames the specimen independently. Never shrink interactive
+  // CSS pixels to fit the film's 1080-unit coordinate system.
+  const compact = portrait || width < 1100 || height < (coarse ? 700 : 600);
+  const scale = compact ? 1 : Math.max(1, height / 1080);
   return { width: width / scale, height: height / scale, scale,
     kind: portrait ? "portrait" as const : compact ? "compact" as const : "desktop" as const };
 }

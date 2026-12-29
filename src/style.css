@@ -47,7 +47,8 @@ button {
   width: 100vw;
   height: 100dvh;
   position: relative;
-  overflow: hidden;
+  /* Focus may scroll a sheet or grid, never the translated stage or its host. */
+  overflow: clip;
   background: #e8e5e1;
 }
 #stage {
@@ -56,7 +57,7 @@ button {
   top: 50%;
   width: 1920px;
   height: 1080px;
-  overflow: hidden;
+  overflow: clip;
   transform-origin: center;
   isolation: isolate;
   background: #e8e5e1;
@@ -699,12 +700,12 @@ button {
 .back-button small {
   font-size: 10px;
   margin-left: 18px;
-  color: #88877f;
-  border: 1px solid #b8b3a9;
+  color: var(--theme-muted);
+  border: 1px solid var(--theme-line);
   padding: 4px;
 }
 .back-button:hover {
-  color: #946b3c;
+  color: var(--theme-accent);
 }
 [data-visit-stock="true"][data-layout="desktop"] .back-button {
   top: 239px;
@@ -753,7 +754,7 @@ button {
 }
 .detail-kicker span:last-child {
   font-size: 9px;
-  color: #77756b;
+  color: var(--theme-muted);
 }
 .detail-content h2 {
   font-size: 40px;
@@ -797,7 +798,7 @@ button {
   display: inline-block;
   width: 5px;
   height: 5px;
-  background: #8b8f75;
+  background: var(--theme-marker);
   margin-right: 8px;
   vertical-align: middle;
 }
@@ -840,7 +841,7 @@ button {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
-  scrollbar-color: #bbb4a6 transparent;
+  scrollbar-color: var(--theme-line) transparent;
 }
 .panel-label {
   font-size: 9px;
@@ -851,7 +852,7 @@ button {
   font-size: 15px;
   line-height: 1.95;
   margin: 14px 0 0;
-  color: #5a584e;
+  color: var(--theme-ink);
   text-align: justify;
 }
 .research-notes {
@@ -865,11 +866,11 @@ button {
   font-size: 13px;
   line-height: 1.7;
   margin: 8px 0;
-  color: #5a584e;
+  color: var(--theme-ink);
 }
 .research-notes li span {
   font-size: 10px;
-  color: #a38e72;
+  color: var(--theme-accent);
   line-height: 22px;
 }
 .log-row {
@@ -1709,6 +1710,10 @@ button {
 [data-mode="detail"] .archive-ui {
   opacity: 0;
   pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+.reduce-surfaces .archive-ui {
+  transition: none;
 }
 .archive-atmosphere {
   background: none;
@@ -1730,9 +1735,9 @@ button {
   background: linear-gradient(
     90deg,
     transparent 40%,
-    rgba(232, 229, 225, 0.2) 59%,
-    rgba(232, 229, 225, 0.92) 68%,
-    #e8e5e1 100%
+    rgba(var(--theme-paper-rgb), 0.2) 59%,
+    rgba(var(--theme-paper-rgb), 0.92) 68%,
+    var(--theme-paper) 100%
   );
 }
 @keyframes orbit {
@@ -1882,15 +1887,15 @@ button {
   background:
     linear-gradient(
       180deg,
-      #eae5e1 0%,
-      rgba(234, 229, 225, 0.82) 11%,
+      var(--theme-paper) 0%,
+      rgba(var(--theme-paper-rgb), 0.82) 11%,
       transparent 40%
     ),
-    linear-gradient(0deg, rgba(234, 229, 225, 0.94) 0%, transparent 19%),
+    linear-gradient(0deg, rgba(var(--theme-paper-rgb), 0.94) 0%, transparent 19%),
     radial-gradient(
       ellipse at 48% 48%,
       transparent 35%,
-      rgba(234, 229, 225, 0.38) 85%
+      rgba(var(--theme-paper-rgb), 0.38) 85%
     );
 }
 
@@ -1906,11 +1911,8 @@ button {
   font-size: 14px;
   letter-spacing: 0.3px;
 }
-.viewer-open span {
-  font-size: 20px;
-}
 .viewer-open:hover {
-  color: #946b3c;
+  color: var(--theme-accent);
   border-color: currentColor;
 }
 .model-viewer {
@@ -1918,8 +1920,8 @@ button {
   inset: 0;
   z-index: 30;
   overflow: hidden;
-  background: #e8e5e1;
-  color: #20221c;
+  background: var(--theme-paper);
+  color: var(--theme-ink);
 }
 .model-viewer[hidden] {
   display: none;
@@ -1938,6 +1940,9 @@ button {
   height: 100%;
   touch-action: none;
   outline-offset: -8px;
+}
+.viewer-canvas canvas:focus-visible {
+  outline: 1px solid var(--theme-line);
 }
 .viewer-header {
   position: absolute;
@@ -1962,9 +1967,9 @@ button {
 .viewer-back kbd {
   font-family: inherit;
   font-size: 10px;
-  border: 1px solid #b8b3a9;
+  border: 1px solid var(--theme-line);
   padding: 4px;
-  color: #817b70;
+  color: var(--theme-muted);
   margin-left: 8px;
 }
 .viewer-heading {
@@ -1985,14 +1990,14 @@ button {
   margin: 0;
   font-size: 11px;
   letter-spacing: 1px;
-  color: #858073;
+  color: var(--theme-muted);
 }
 .viewer-index {
   margin-left: auto;
   font-size: 58px;
   line-height: 1;
   font-weight: 300;
-  color: #6a6b5d;
+  color: var(--theme-muted);
 }
 .viewer-index > span {
   font-size: 32px;
@@ -2018,7 +2023,7 @@ button {
   font-size: 11px;
   letter-spacing: 1px;
   margin-bottom: 24px;
-  color: #7e7a6d;
+  color: var(--theme-muted);
 }
 .viewer-parts p {
   position: relative;
@@ -2031,7 +2036,7 @@ button {
   left: 0;
   top: 2px;
   font-size: 11px;
-  color: #9b947f;
+  color: var(--theme-accent);
 }
 .viewer-parts strong {
   font-size: 16px;
@@ -2066,7 +2071,7 @@ button {
   display: flex;
   pointer-events: auto;
   border: 1px solid #a4a08f;
-  background: #e8e5e1;
+  background: var(--theme-paper);
 }
 .viewer-actions button {
   min-width: 166px;
@@ -2084,8 +2089,8 @@ button {
   color: #eeeade;
 }
 .viewer-actions button:hover {
-  background: #c9c8b6;
-  color: #20221c;
+  background: var(--theme-field);
+  color: var(--theme-ink);
 }
 .viewer-reset {
   width: 400px;
@@ -2093,15 +2098,15 @@ button {
   pointer-events: auto;
   font-size: 14px;
 }
-.viewer-reset span {
-  margin-left: 18px;
+.viewer-reset .terminal-icon {
+  margin-left: 8px;
 }
 .viewer-state {
   position: absolute;
   left: 50%;
   bottom: 37px;
   transform: translateX(-50%);
-  color: #85806f;
+  color: var(--theme-muted);
   font-size: 11px;
   letter-spacing: 1px;
   pointer-events: none;
@@ -2113,7 +2118,7 @@ button {
   transform: translate(-50%, -50%);
   text-align: center;
   font-size: 15px;
-  color: #7c7565;
+  color: var(--theme-muted);
 }
 .viewer-loading[hidden] {
   display: none;

@@ -7,7 +7,7 @@
 
 # RHINE OPTICS ARCHIVE · 萊茵光學影像檔案庫
 
-一款受《明日方舟》特別映像「萊茵生命：訪問」啟發、面向 **macOS** 的三維私人視覺檔案庫與 **B 站圖床**桌面用戶端。
+一款受《明日方舟》特別映像「萊茵生命：訪問」啟發，適用於 **macOS** 與 **Windows x64（預覽版）** 的三維私人影像檔案庫與 B 站圖床桌面用戶端。
 
 > **開源致敬（MIT License）**：本專案的三維物理渲染引擎、透明磨砂壓克力檔案盒模型（`.glb`）、工作室光照與同步解密動效基於 [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI)（MIT）深度改造，UI 紙色規範與相簿互動參考 [Rhine-Music-Database](https://github.com/Rhine-Music-Database/Rhine-Music-Database)（MIT）。完整版權與授權聲明請見 [LICENSE](LICENSE) 與 [NOTICE.md](NOTICE.md)。
 
@@ -21,7 +21,7 @@
   - **本機磁碟原圖快取 + 防 403 代理**：上傳後同步於本機 `cache/` 留存副本，離線可瀏覽、0 延遲秒開。
 - **高效相簿管理與極速傳圖**：
   - 視窗任意位置**拖曳圖片**、`Cmd+V` 貼上截圖，或按 `U` / `Cmd+O` 選取檔案即刻上傳。
-  - 視覺化「相簿目錄」（`/` 或 `Cmd+K`）支援卡片右上角一鍵 **★ 收藏** / **× 刪除**，以及**批次管理模式**（多選批次移動分類、批次收藏、批次刪除並同步清除本機快取）。
+  - 視覺化「相簿目錄」（`/` 或 `Cmd+K`）支援卡片右上角一鍵 **收藏** / **刪除**，以及**批次管理模式**（多選批次移動分類、批次收藏、批次刪除並同步清除本機快取）。
   - 支援在「帳號設定」（`Cmd+,`）中**自訂 5 個相簿分類名稱**，並提供 JSON 備份匯出／匯入。
   - 詳情頁內建 **2×2 複製矩陣**：一鍵複製原始直連、Markdown、防破圖 HTML (`no-referrer`) 與自訂代理外連。
 - **光學 AI 引擎（可選 · 低 RPM 防中斷架構）**：
@@ -31,20 +31,22 @@
 - **macOS 原生體驗最佳化**：
   - 沉浸式 Overlay 透明標題列、Apple 標準超橢圓圖示、原生快速鍵（`Cmd+,` / `Cmd+O` / `Cmd+K` / `Cmd+W`），以及切至背景或開啟彈窗時的自動 GPU 省電節流。
 
-## 下載與安裝（macOS）
+## 手把與相簿操作
 
-前往 **[Releases](https://github.com/Neno0212/rhine-optics-archive/releases)** 頁面下載通用安裝檔（Apple Silicon M1/M2/M3/M4 與 Intel Mac 皆適用）：
+接上標準對應的手把後，按 X / □ 開啟目錄，按 Y / △ 查看收藏。肩鍵切換分類，扳機鍵調整縮圖大小。在目錄中按 X / □ 可依色系和標籤篩選。點選詳細資料中的色帶即可複製十六進位色碼。
 
-- **macOS Universal**：`Rhine-Optics-Archive-macOS-Universal.dmg`
+![Rhine Optics Archive](docs/catalog-v0.1.12.png)
 
-> **資料持久化說明**：相簿索引、本機原圖快取與登入憑證均儲存於 `~/Library/Application Support/com.rhineoptics.archive/`，覆蓋升級或移除重裝均不會遺失資料。
+## 下載與安裝
 
-### 首次開啟說明
-由於開源工具未購買商業 Apple Developer 簽章憑證，首次拖入「應用程式」若系統提示無法開啟，請於終端機執行一次：
+請從 [最新版本](https://github.com/Neno0212/rhine-optics-archive/releases/latest) 下載安裝檔，並使用 `SHA256SUMS.txt` 核對雜湊值。更新前請先備份並完全退出舊版。macOS 12 以上版本支援 Apple Silicon 與 Intel，採用本機簽章，未經 Apple 公證。Windows 預覽版未簽章，快速鍵請將 Cmd 換成 Ctrl。
 
-```bash
-xattr -cr "/Applications/Rhine Optics Archive.app"
-```
+- **macOS Universal** — `Rhine-Optics-Archive-macOS-Universal.dmg`
+- **Windows x64 Preview** — `Rhine-Optics-Archive-Windows-x64-Preview.exe`
+
+應用程式資料夾位於 macOS 的 `~/Library/Application Support/com.rhineoptics.archive/` 或 Windows 的 `%APPDATA%\com.rhineoptics.archive\`。備份可能包含登入憑證，請妥善保管。
+
+若 macOS 顯示警告，請先核對下載來源與雜湊值，再參閱 [Apple 的說明](https://support.apple.com/zh-tw/guide/mac-help/mh40616/mac)。
 
 ## 快速鍵一覽
 

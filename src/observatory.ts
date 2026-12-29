@@ -2,7 +2,7 @@ import { formatBytes, type PhotoRecord } from "./album-types";
 import { COLOR_TONES } from "./optical-analysis";
 import { escapeHtml as esc } from "./html";
 import "./observatory.css";
-import { pageHeading } from "./terminal-ui";
+import { icon, pageHeading } from "./terminal-ui";
 
 export function observatoryMarkup(
   records: PhotoRecord[],
@@ -69,7 +69,7 @@ export function observatoryMarkup(
   ];
   return `<div class="modal-backdrop"><section class="terminal-modal observatory" role="dialog" aria-modal="true" aria-label="光学观测台">
   ${pageHeading("observatory")}
-  <div class="obs-stats">${metrics.map(([zh, en, value]) => `<div><span>${zh}　${en}</span><strong>${value}</strong></div>`).join("")}</div>
+  <div class="obs-stats">${metrics.map(([zh, en, value]) => `<div><span>${zh}<span lang="en">　${en}</span></span><strong>${value}</strong></div>`).join("")}</div>
   <div class="obs-panels">
   <section>${heading("01", "SPECTRUM", "光谱分布")}
     <div class="obs-strip">${
@@ -93,7 +93,7 @@ export function observatoryMarkup(
     ${columns
       .map((c, i) => {
         const n = count((r) => r.category === c);
-        return `<button class="obs-track" data-obs-track="${i}" ${n ? "" : "disabled"}><span>${esc(c)}</span><i><b style="width:${(100 * n) / (total || 1)}%"></b></i>${nfmt(n)} ↗</button>`;
+        return `<button class="obs-track" data-obs-track="${i}" ${n ? "" : "disabled"}><span>${esc(c)}</span><i><b style="width:${(100 * n) / (total || 1)}%"></b></i><span>${nfmt(n)} ${icon("open")}</span></button>`;
       })
       .join("")}
   </section>
@@ -101,6 +101,6 @@ export function observatoryMarkup(
     <div class="obs-tags">${top.map(([tag, n]) => `<button data-obs-tag="${esc(tag)}"># ${esc(tag)}　${n}</button>`).join("") || "暂无内容标签"}</div>
     <div class="obs-nodes"><span>本机归档　<b>${nfmt(local)}</b></span><span>外链　<b>${nfmt(total - local)}</b></span><span>AI 待重试　<b>${nfmt(count((r) => r.aiStatus === "failed"))}</b></span></div>
   </section></div>
-  <div class="obs-footer"><span>${total ? "已排除内置样本 · 选择色系、轨道或标签查看图片" : "尚无私人档案 · 导入第一张图片后开始统计"}</span><button data-action="search">查看相册 ↗</button></div>
+  <div class="obs-footer"><span>${total ? "已排除内置样本 · 选择色系、轨道或标签查看图片" : "尚无私人档案 · 导入第一张图片后开始统计"}</span><button data-action="search">查看相册 ${icon("open")}</button></div>
   </section></div>`;
 }

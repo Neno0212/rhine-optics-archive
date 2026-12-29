@@ -1,11 +1,10 @@
 .terminal-modal.observatory {
-  --hair: 1px solid rgba(var(--theme-line-rgb), 0.65);
   overflow: auto;
   scrollbar-width: thin;
   color: var(--theme-ink);
   font-variant-numeric: tabular-nums;
   height: auto;
-  max-height: calc(100% - 72px);
+  max-height: 100%;
 }
 .observatory button:enabled:hover {
   color: var(--theme-accent);
@@ -25,7 +24,7 @@
   padding: 20px;
 }
 .obs-stats div + div {
-  border-left: var(--hair);
+  border-left: var(--rule);
   padding-left: 32px;
 }
 .obs-stats span,
@@ -49,7 +48,7 @@
   column-gap: 56px;
 }
 .obs-panels section {
-  border-top: var(--hair);
+  border-top: var(--rule);
   padding: 20px 0 24px;
   min-width: 0;
 }
@@ -127,7 +126,7 @@
   display: flex;
   gap: 5px;
   height: 88px;
-  border-bottom: var(--hair);
+  border-bottom: var(--rule);
   background: repeating-linear-gradient(
     to top,
     transparent 0 21px,
@@ -166,6 +165,14 @@
   white-space: nowrap;
   text-align: left;
 }
+.obs-footer .terminal-icon,
+.obs-track .terminal-icon {
+  width: 15px;
+  height: 15px;
+}
+.obs-track span:last-child {
+  text-align: right;
+}
 .obs-track i {
   height: 5px;
   background: var(--theme-field);
@@ -186,17 +193,19 @@
 }
 .obs-tags button {
   padding: 7px 11px;
-  border: var(--hair);
+  border: var(--rule);
   color: var(--theme-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
 }
+.obs-nodes {
+  border-top: var(--rule);
+  padding-top: 15px;
+}
 .obs-nodes,
 .obs-footer {
-  border-top: var(--hair);
-  padding-top: 15px;
   gap: 10px;
   flex-wrap: wrap;
 }
@@ -206,6 +215,7 @@
 }
 .obs-footer button {
   font-size: 14px;
+  min-height: 32px;
 }
 :is([data-layout="compact"], [data-layout="portrait"]) .obs-panels {
   column-gap: 24px;
@@ -219,7 +229,7 @@
 :is([data-layout="compact"], [data-layout="portrait"]) .obs-tones {
   column-gap: 9px;
 }
-@media (max-width: 700px) {
+@container (max-width: 690px) {
   .obs-panels {
     grid-template-columns: 1fr;
   }
@@ -230,5 +240,10 @@
   .obs-stats div:nth-child(3) {
     border-left: none;
     padding-left: 0 !important;
+  }
+}
+@container (max-width: 370px) {
+  .obs-stats [lang="en"] {
+    display: none;
   }
 }

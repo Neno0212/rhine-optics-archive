@@ -77,6 +77,51 @@ test("navigation follows actual columns including a short final row", () => {
   }
 });
 
+test("PS symbols have the same painted top and bottom, including caps and miters", () => {
+  const ps = glyphsFor("ps");
+  function coordinates(svg) {
+    const path = svg.match(/class="pad-letter" d="([^"]+)"/)[1];
+    return path.match(/-?[\d.]+/g).map(Number);
+  }
+  const [, top, , bottom] = coordinates(ps.west);
+  const [, y, , radius] = coordinates(ps.back);
+  const [, start, , end] = coordinates(ps.accept);
+  const [x, apex, right, base, left] = coordinates(ps.north);
+  const halfWidth = (right - left) / 2;
+  const miter = Math.hypot(halfWidth, base - apex) / halfWidth;
+  assert.equal((right + left) / 2, x);
+  for (const [name, low, high] of [
+    ["west", top - 1, bottom + 1],
+    ["back", y - radius - 1, y + radius + 1],
+    ["accept", start - Math.SQRT2, end + Math.SQRT2],
+    ["north", apex - miter, base + 1],
+  ]) {
+    assert.match(ps[name], /stroke-linejoin="miter" stroke-linecap="square"/);
+    assert.match(ps[name], /scale\(1\.12\).*stroke-width="2"/);
+    assert.ok(Math.abs(low - 5.75) < 0.001, name);
+    assert.ok(Math.abs(high - 18.25) < 0.001, name);
+  }
+});
+
+test("shoulders cut the upper outside corner and triggers cut the lower one", () => {
+  const corners = { prev: "1,2", next: "33,2", out: "1,22", in: "33,22" };
+  for (const family of ["ps", "xbox"]) {
+    const glyphs = glyphsFor(family);
+    for (const [name, cut] of Object.entries(corners)) {
+      const svg = glyphs[name];
+      const points = svg.match(/<polygon points="([^"]+)"/)[1].split(" ");
+      assert.equal(points.length, 5);
+      for (const corner of Object.values(corners)) {
+        assert.equal(
+          points.includes(corner),
+          corner !== cut,
+          `${family} ${name} ${corner}`,
+        );
+      }
+    }
+  }
+});
+
 test("controller glyphs use scalable paths with a shared vertical center", () => {
   for (const family of ["ps", "xbox"]) {
     const glyphs = glyphsFor(family);
@@ -86,10 +131,10 @@ test("controller glyphs use scalable paths with a shared vertical center", () =>
       assert.match(svg, /aria-label="[^"]+"/);
       assert.doesNotMatch(svg, /<text|<foreignObject|<circle|<ellipse|\srx=/);
       if (shoulder) {
-        assert.match(
-          svg,
-          /<rect x="1" y="2" width="32" height="20" fill="currentColor" stroke="none"/,
-        );
+        const left = name === "prev" || name === "out";
+        assert.match(svg, left ? /aria-label="L/ : /aria-label="R/);
+        assert.match(svg, /<polygon [^>]*fill="currentColor" stroke="none"/);
+        assert.doesNotMatch(svg, /<rect/);
         assert.match(svg, /stroke="var\(--theme-panel\)"/);
       }
       if (["accept", "back", "north", "west"].includes(name)) {

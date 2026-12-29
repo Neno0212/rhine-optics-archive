@@ -11,11 +11,15 @@
 
 > **开源致敬（MIT License）**：本项目的三维物理渲染引擎、透明磨砂亚克力档案盒模型（`.glb`）、工作室光照与同步解密动效基于 [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI)（MIT）深度改造，UI 纸色规范与相册交互参考 [Rhine-Music-Database](https://github.com/Rhine-Music-Database/Rhine-Music-Database)（MIT）。完整版权与许可声明见 [LICENSE](LICENSE) 与 [NOTICE.md](NOTICE.md)。
 
-## v0.1.11 功能与升级说明
+## v0.1.12 功能与升级说明
+
+**手柄浏览**　支持标准映射的 Xbox 和 PlayStation 手柄。在相册中，肩键切换分类，扳机键调整缩略图大小。肩键切上角，扳机键切下角，左右对称。查看[按键表](#手柄浏览)。
 
 **旧相册编号冲突**　如果 v0.1.8 首次升级出现 `UNIQUE constraint failed: positions.id`，备份后直接升级即可。请保留原始 JSON 和数据库。每组第一条保留编号，其余从现有最大编号之后依次分配，顺序不变。原编号已收藏时，整组均保留收藏。已成功迁移的相册不会重新编号。
 
-**相册目录**　点击「筛选」查看色系和标签，点击「选择」批量管理。底部的「相册管理」直接进入「相册与备份」，返回时保留搜索、筛选和批量选择。鼠标悬停或键盘聚焦可显示图片操作。
+**相册目录**　点击「筛选」组合色系和标签，点击「选择」批量管理。切换分类或搜索后，工具栏会提示还有多少已选图片在当前结果之外。底部的「相册管理」直接进入「相册与备份」，返回时保留搜索、筛选、批量选择和移动目标。鼠标悬停或键盘聚焦可显示图片操作。
+
+**图像概览**　主色排列为连续色带，点击任一色块即可复制对应的十六进制色值。已收藏的图片在目录中带有琥珀色书签。
 
 **终端设置**　点击主屏右上角的齿轮，或按 `Cmd/Ctrl + ,`。登录和上传偏好在「账号与上传」，分类与备份在「相册与备份」，模型和队列在「AI 解析」。配色、音量和渲染分别在「外观与声音」和「动效与画质」。
 
@@ -25,7 +29,9 @@
 
 ![光学观测台，使用 42 条模拟档案](docs/observatory-ui.png)
 
-![相册目录，使用内置示例图片的 macOS WebKit 测试窗口](docs/catalog-ui.png)
+![相册目录，使用内置示例图片和模拟 PlayStation 手柄](docs/catalog-v0.1.12.png)
+
+[深色 Xbox 界面](docs/xbox-v0.1.12.png) · [光谱和标签筛选](docs/filter-v0.1.12.png)
 
 [查看深色模式下的总览档](docs/overview-ui.png)
 
@@ -88,7 +94,7 @@
 
 ## 手柄浏览
 
-> 手柄导航和搜索焦点修复已加入主分支。v0.1.11 安装包尚未包含这些改动。
+进入目录或收藏时可以直接浏览。要输入搜索词，请点击搜索框，或按 `/`、`Cmd/Ctrl + K`。
 
 连接手柄并在应用窗口内按方向键，底部会显示当前页面的按键提示。回到键盘或鼠标操作时自动收起。需要系统将设备识别为标准映射手柄。若设备只显示通用名称，可在「终端设置 → 外观与声音 → 手柄按键提示」选择 Xbox 或 PlayStation。该设置只切换图例。
 
@@ -115,3 +121,5 @@ npm run dev          # 网页端 3D 预览
 npm run tauri dev    # macOS 桌面端完整调试（含 B 站扫码与上传）
 npm run tauri build  # 打包本地 macOS .dmg 安装包
 ```
+
+在 Node.js 22.13+ 或 24 中运行 `node --experimental-strip-types --test scripts/*.test.mjs` 可检查相册编号、收藏和手柄映射。运行 `npm run build` 后，在已提供 `playwright-core` 和 Chromium 的环境下运行 `node scripts/gallery-ui.mjs` 可检查内置相册、缩放、批量选择、手柄焦点与色值复制。用 `CHROMIUM_PATH` 指向浏览器程序，`RHINE_SCREENSHOTS` 指定截图目录。软件渲染环境可设置 `RHINE_LAYOUT_ONLY=1` 跳过 WebGL 绘制。
