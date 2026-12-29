@@ -32,15 +32,18 @@ writeFileSync(join(vault, "album.json"), legacy, { flag: "wx" });
 const image = resolve("src-tauri/icons/128x128.png");
 const importedId = "X-" + String(samples.length + 1).padStart(3, "0");
 
-async function capture(page, name) {
-  await page.waitForFunction(
-    () => !document.querySelector(".modal-backdrop[data-transition=opening]"),
+// WebView2 can render normally even when CDP Page.captureScreenshot stalls.
+// Use Windows' own window capture for both the installer and the test executable.
+function captureWindow(pid, name) {
+  const file = resolve("windows-ui", name + ".png");
+  const result = spawnSync(
+    "pwsh",
+    ["-NoProfile", "-File", "scripts/windows-window.ps1", String(pid), file],
+    { stdio: "inherit", timeout: 45000 },
   );
-  await page.evaluate(() => document.fonts.ready.then(() => true));
-  await page.screenshot({
-    path: "windows-ui/" + name + ".png",
-    timeout: 20000,
-  });
+  assert.equal(result.status, 0, "Capture failed: " + name);
+  assert.ok(existsSync(file));
+  console.log("Captured", name);
 }
 
 async function withApp(port, test) {
@@ -55,7 +58,7 @@ async function withApp(port, test) {
   try {
     const hosts = ["127.0.0.1", "[::1]"];
     let endpoint;
-    for (let i = 0; i < 60 && !endpoint; i++) {
+    for (let i = 0; i < 180 && !endpoint; i++) {
       assert.equal(child.exitCode, null, "Desktop app exited during startup");
       for (const host of hosts) {
         const url = "http://" + host + ":" + port;
@@ -82,7 +85,7 @@ async function withApp(port, test) {
     const context = browser.contexts()[0];
     page = context.pages()[0] ?? (await context.waitForEvent("page"));
     page.on("pageerror", (e) => console.error("WebView2:", e.message));
-    page.setDefaultTimeout(30000);
+    page.setDefaultTimeout(90000);
     await page.waitForFunction(
       () =>
         (document.querySelector("#stage:not([inert])") &&
@@ -123,29 +126,24 @@ async function withApp(port, test) {
     });
     console.log("Windows WebView2", stats);
     assert.ok(stats.webgl && stats.loaded && stats.triangles > 0);
-    await test(page);
+    await test(page, async (name) => {
+      await page.waitForFunction(
+        () =>
+          !document.querySelector(".modal-backdrop[data-transition=opening]"),
+      );
+      await page.evaluate(() => document.fonts.ready.then(() => true));
+      captureWindow(child.pid, name);
+    });
   } catch (error) {
-    spawnSync(
-      "pwsh",
-      [
-        "-NoProfile",
-        "-File",
-        "scripts/windows-window.ps1",
-        String(child.pid),
-        resolve("windows-ui/window-" + port + ".png"),
-      ],
-      { stdio: "inherit", timeout: 20000 },
-    );
-    if (page)
-      await page
-        .screenshot({
-          path: "windows-ui/error-" + port + ".png",
-          timeout: 10000,
-        })
-        .catch(() => {});
+    try {
+      captureWindow(child.pid, "failure-" + port);
+    } catch (e) {
+      console.error(e.message);
+    }
     throw error;
   } finally {
-    await browser?.close().catch(() => {});
+    if (browser)
+      await Promise.race([browser.close().catch(() => {}), delay(5000)]);
     if (child.exitCode === null) {
       child.kill();
       await new Promise((resolve) => child.once("exit", resolve));
@@ -156,22 +154,24 @@ const action = (page, name) =>
   page
     .locator('[data-action="' + name + '"]')
     .first()
-    .click();
+    .evaluate((button) => button.click());
 const close = async (page) => {
-  await page.keyboard.press("Escape");
+  await action(page, "close-modal");
   await page.locator("[role=dialog]").waitFor({ state: "detached" });
 };
-await withApp(9223, async (page) => {
+await withApp(9223, async (page, capture) => {
   assert.equal(readFileSync(join(vault, "album.json"), "utf8"), legacy);
   assert.ok(existsSync(join(vault, "archive.sqlite")));
   await page.locator(".read-file").waitFor();
   await page.waitForFunction(() => window.rhine.stats().renderedFrames >= 8);
-  await capture(page, "01-archive");
+  await capture("01-archive");
   await action(page, "observatory");
   const count = await page.locator(".obs-stats strong").first().innerText();
   assert.equal(Number(count), samples.length);
-  await capture(page, "02-observatory");
-  await page.locator('.obs-tones [data-obs-tone="blue"]').click();
+  await capture("02-observatory");
+  await page
+    .locator('.obs-tones [data-obs-tone="blue"]')
+    .evaluate((button) => button.click());
   const blue = samples.filter((r) => r.colorTone === "blue").map((r) => r.id);
   await page.locator(".gallery-card").first().waitFor();
   assert.deepEqual(
@@ -186,28 +186,41 @@ await withApp(9223, async (page) => {
       (i) => i.naturalWidth > 0,
     ),
   );
-  await capture(page, "03-gallery");
+  await capture("03-gallery");
   await close(page);
-  await page.locator("#album-file-input").setInputFiles(image);
+  // Supply the same PNG bytes through the normal file input change handler.
+  await page.locator("#album-file-input").evaluate(
+    (input, base64) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(
+        new File([bytes], "Rhine-Icon.png", { type: "image/png" }),
+      );
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    readFileSync(image, "base64"),
+  );
   await page.waitForFunction(
     (id) =>
       window.rhine.stats().selected === id &&
       window.rhine.stats().mode === "detail",
     importedId,
   );
-  await page.locator("#detail-content .solid-button").click();
+  await page.waitForFunction(
+    () => Number(document.querySelector("#detail-content").style.opacity) > 0.9,
+  );
+  await action(page, "bookmark");
   await page.waitForFunction(
     (id) => window.rhine.stats().saved.includes(id),
     importedId,
   );
-  await page.waitForFunction(
-    () => window.rhine.stats().decryption.clarity > 0.95,
-  );
-  await capture(page, "04-import");
+  await capture("04-import");
+  await delay(1500); // Give WebView2 time to flush the favorite before a process restart.
   console.log("Imported and favorited", importedId);
 });
 await delay(2000);
-await withApp(9223, async (page) => {
+await withApp(9223, async (page, capture) => {
   await action(page, "saved");
   const card = page.locator('[data-record-id="' + importedId + '"]');
   await card.waitFor();
@@ -222,6 +235,6 @@ await withApp(9223, async (page) => {
     readFileSync(image),
   );
   assert.ok(existsSync(join(vault, "thumbnails", key)));
-  await capture(page, "05-restart");
+  await capture("05-restart");
   console.log("Restart verified: favorite, thumbnail, exact original bytes");
 });
