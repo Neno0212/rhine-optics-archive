@@ -1,4 +1,4 @@
-name: Build & Release macOS DMG
+name: Desktop release
 
 on:
   push:
@@ -12,16 +12,18 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-macos:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -43,51 +45,75 @@ jobs:
         run: npm ci
 
       - name: Build Universal macOS Tauri app & DMG
-        run: npx tauri build --target universal-apple-darwin
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: npm run tauri build -- --target universal-apple-darwin
 
-      - name: Collect DMG artifact
+      - name: Verify packaged app and both CPU architectures
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p release-assets
-          for f in src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg; do
-            cp "$f" "release-assets/Rhine-Optics-Archive-macOS-Universal.dmg"
-          done
-          ls -lh release-assets/
+          dmg=release-assets/Rhine-Optics-Archive-macOS-Universal.dmg
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "$dmg"
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/rhine-dmg"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Rhine Optics Archive.app"
+          plist="$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$(node -p 'require("./package.json").version')"
+          exe="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          lipo -archs "$exe"
+          lipo "$exe" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict "$app"
+          shasum -a 256 "$dmg"
 
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: Rhine-Optics-Archive-macOS-Universal
           path: release-assets/*.dmg
+          if-no-files-found: error
+
+  windows-preview:
+    uses: ./.github/workflows/windows-preview.yml
 
   publish-release:
-    needs: build-macos
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag_name != ''
+    needs: [build-macos, windows-preview]
+    if: github.event_name == 'push' || inputs.tag_name != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Download DMG artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Rhine-Optics-Archive-*
           path: artifacts
           merge-multiple: true
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ inputs.tag_name || github.ref_name }}
-          name: "Rhine Optics Archive ${{ inputs.tag_name || github.ref_name }}"
-          draft: false
-          prerelease: false
-          generate_release_notes: true
-          body: |
-            ## Rhine Optics Archive — macOS 私人三维影像档案库
-
-            - **通用安装包（Apple Silicon M1/M2/M3/M4 & Intel Mac 通吃）**：直接下载 `Rhine-Optics-Archive-macOS-Universal.dmg`
-
-            ### macOS 首次打开提示（开源未商业签名应用）
-            如系统提示「已损坏」或「无法验证开发者」，请将应用拖入「应用程序」文件夹后，在终端执行一次以下命令放行：
-            ```bash
-            xattr -cr "/Applications/Rhine Optics Archive.app"
-            ```
-            随后即可正常双击打开。进入右上角「账号设置」（快捷键 `⌘,`）扫码登录自己的 B 站账号即可开始使用！
-            > **升级说明**：相册索引与登录凭证独立保存在 `~/Library/Application Support/com.rhineoptics.archive`，直接覆盖安装或卸载重装均会自动保留已上传记录。
-          files: artifacts/*.dmg
+      - name: Publish both verified installers in one release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          test "$TAG" = "v$version"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          notes="$GITHUB_WORKSPACE/docs/releases/$TAG.md"
+          cd artifacts
+          mac=Rhine-Optics-Archive-macOS-Universal.dmg
+          win=Rhine-Optics-Archive-Windows-x64-Preview.exe
+          mv *_"$version"_x64-setup.exe "$win"
+          test -s "$mac"
+          test -s "$win"
+          sha256sum "$mac" "$win" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          args=(--generate-notes)
+          if [[ -s "$notes" ]]; then args=(--notes-file "$notes"); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Rhine Optics Archive $TAG · macOS Universal / Windows Preview" \
+            "${args[@]}" "$mac" "$win" SHA256SUMS.txt
