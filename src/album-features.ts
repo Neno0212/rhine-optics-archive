@@ -25,6 +25,8 @@ import {
   saveBiliCookie,
   savePersistedAlbum,
   uploadImageAsset,
+  storeOriginal,
+  confirmArchiveChange,
 } from "./album-bridge";
 import {
   analyzeImageElement,
@@ -61,7 +63,10 @@ export async function setAiConfig(next: AiConfig): Promise<void> {
     ...DEFAULT_AI_CONFIG,
     ...next,
     rpmLimit: Math.max(0, Math.min(60, Math.round(Number(next.rpmLimit) || 0))),
-    maxRetries: Math.max(0, Math.min(5, Math.round(Number(next.maxRetries) || 0))),
+    maxRetries: Math.max(
+      0,
+      Math.min(5, Math.round(Number(next.maxRetries) || 0)),
+    ),
   };
   await saveAiConfig(aiConfig);
 }
@@ -82,8 +87,8 @@ function hasSingleRouteReady(
 ): boolean {
   return Boolean(
     baseUrl.trim() &&
-      model.trim() &&
-      (parseApiKeys(apiKey).length > 0 || isLocalhostEndpoint(baseUrl)),
+    model.trim() &&
+    (parseApiKeys(apiKey).length > 0 || isLocalhostEndpoint(baseUrl)),
   );
 }
 
@@ -336,6 +341,13 @@ export function buildLinkFormats(r: PhotoRecord) {
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
+  if (isTauriDesktop()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke("copy_text", { text }).then(
+      () => true,
+      () => false,
+    );
+  }
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -367,6 +379,7 @@ export async function ingestUploadedFiles(
   files: FileList | File[],
   category: string,
   notify: (msg: string) => void,
+  onPrepend?: () => void,
 ): Promise<PhotoRecord[]> {
   const imageFiles = Array.from(files).filter((f) =>
     f.type.startsWith("image/"),
@@ -375,9 +388,11 @@ export async function ingestUploadedFiles(
     notify("未检测到图片文件（支持 PNG / JPG / WebP / GIF）");
     return [];
   }
-  const convertWebp = getConvertWebp();
+  const uploadToBili = (await getBiliAccount()).loggedIn;
+  const convertWebp = getConvertWebp() && (uploadToBili || !isTauriDesktop());
   const shouldQueueAi = aiConfig.enabled && hasAiEndpointReady(aiConfig);
   const added: PhotoRecord[] = [];
+  const uploaded: string[] = [];
   for (const file of imageFiles) {
     notify(`正在归档 ${file.name}…`);
     try {
@@ -385,14 +400,15 @@ export async function ingestUploadedFiles(
       if (aiConfig.dedupEnabled && prepared.dhash) {
         const dup = findDuplicateRecord(prepared.dhash, records);
         if (dup) {
-          await copyToClipboard(dup.source);
+          const copied =
+            /^https?:/.test(dup.source) && (await copyToClipboard(dup.source));
           notify(
-            `检测到重复图片：与「${dup.title}」(${dup.id}) 高度相似，已跳过上传并复制原直链`,
+            `检测到重复图片：与「${dup.title}」(${dup.id}) 高度相似，已跳过上传${copied ? "并复制原直链" : ""}`,
           );
           continue;
         }
       }
-      const res = await uploadImageAsset(file, convertWebp, prepared);
+      const res = await uploadImageAsset(file, prepared, uploadToBili);
       const id = nextPhotoId();
       const baseTitle = file.name.replace(/\.[^.]+$/, "") || id;
       const record: PhotoRecord = {
@@ -431,7 +447,9 @@ export async function ingestUploadedFiles(
         aiStatus: shouldQueueAi ? "pending" : undefined,
       };
       prependPhotoRecord(record);
+      onPrepend?.();
       added.push(record);
+      if (res.provider === "bilibili") uploaded.push(res.url);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       notify(`上传失败：${msg}`);
@@ -439,15 +457,19 @@ export async function ingestUploadedFiles(
   }
   if (added.length > 0) {
     await savePersistedAlbum(records);
-    await copyToClipboard(added[0].source);
+    const copied = uploaded.length > 0 && (await copyToClipboard(uploaded[0]));
     const aiNote = shouldQueueAi
       ? ` · 后台按 ${aiConfig.rpmLimit || "不限"} RPM 排队解析`
       : "";
-    notify(
-      added[0].department.includes("B站")
-        ? `已上传 ${added.length} 张至 B 站图床${aiNote}，并自动复制直链`
-        : `已归档 ${added.length} 张至本机相册${aiNote}`,
-    );
+    const local = added.length - uploaded.length;
+    const summary = [
+      local && `已归档 ${local} 张至本机相册`,
+      uploaded.length &&
+        `已上传 ${uploaded.length} 张至 B 站图床${copied ? "，已复制直链" : "，复制失败"}`,
+      added.length < imageFiles.length &&
+        `跳过或失败 ${imageFiles.length - added.length} 张`,
+    ].filter(Boolean);
+    notify(summary.join(" · ") + aiNote);
     if (shouldQueueAi) {
       enqueueAiRecords(
         added.map((r) => r.id),
@@ -551,13 +573,23 @@ export async function analyzeExistingRecord(
   }
 }
 
-export function exportAlbumBackup(notify: (msg: string) => void) {
+export async function exportAlbumBackup(notify: (msg: string) => void) {
+  const portable = records.map((r) => ({ ...r }));
+  try {
+    for (const r of portable) {
+      if (r.source.startsWith("vault:"))
+        r.source = await resolveRenderableImageUrl(r.source);
+    }
+  } catch {
+    notify("备份中止 · 无法读取本机原图");
+    return;
+  }
   const payload = JSON.stringify(
     {
       app: "Rhine Optics Archive",
       version: 1,
       exportedAt: new Date().toISOString(),
-      records,
+      records: portable,
     },
     null,
     2,
@@ -589,13 +621,32 @@ export async function importAlbumBackup(
       notify("备份文件中未找到有效相册记录");
       return;
     }
+    if (
+      new Set(list.map((r) => r.id)).size !== list.length ||
+      list.some(
+        (r) => !r.id || !r.source || !r.title || !Array.isArray(r.findings),
+      )
+    ) {
+      notify("档案编号重复或记录不完整");
+      return;
+    }
+    if (!(await confirmArchiveChange("导入将替换当前档案目录，是否继续？")))
+      return;
+    if (isTauriDesktop()) {
+      for (const r of list) {
+        if (!r.isDemo && r.source.startsWith("data:image/")) {
+          const blob = await (await fetch(r.source)).blob();
+          r.source = await storeOriginal(blob);
+        }
+      }
+    }
+    await savePersistedAlbum(list);
     replaceAllRecords(list);
-    await savePersistedAlbum(records);
     emitAiQueueUpdate();
     onReload();
     notify(`已成功导入 ${list.length} 条影像档案`);
-  } catch {
-    notify("导入失败：JSON 格式无效");
+  } catch (error) {
+    notify("导入失败 · " + String(error));
   }
 }
 
@@ -622,7 +673,7 @@ export function renderBiliSettingsMarkup(account: BiliAccount): string {
             ${account.loggedIn ? '<button type="button" class="secondary" data-bili-action="logout">退出登录</button>' : ""}
             <button type="button" class="secondary" data-bili-action="export-backup">导出相册备份</button>
             <button type="button" class="secondary" data-bili-action="import-backup">导入备份</button>
-            ${desktop ? '<button type="button" class="secondary" data-bili-action="open-data-dir">在 Finder 中查看数据目录</button>' : ""}
+            ${desktop ? '<button type="button" class="secondary" data-bili-action="open-data-dir">打开本机数据目录</button>' : ""}
           </div>
         </div>
       </div>
@@ -674,12 +725,17 @@ export function renderColumnSettingsMarkup(): string {
   `;
 }
 
-export function renderAiSettingsMarkup(cfg: AiConfig, models: string[]): string {
+export function renderAiSettingsMarkup(
+  cfg: AiConfig,
+  models: string[],
+): string {
   const providerId: AiProviderId =
     cfg.providerId in AI_PROVIDER_PRESETS ? cfg.providerId : "amd_radeon_cloud";
   const preset = AI_PROVIDER_PRESETS[providerId];
   const keyCount = parseApiKeys(cfg.apiKey).length;
-  const hasFallback = Boolean(cfg.fallbackBaseUrl.trim() && cfg.fallbackModel.trim());
+  const hasFallback = Boolean(
+    cfg.fallbackBaseUrl.trim() && cfg.fallbackModel.trim(),
+  );
   const datalistOptions = models
     .map((id) => `<option value="${escapeHtml(id)}"></option>`)
     .join("");
@@ -847,24 +903,51 @@ export async function startBiliQrFlow(
   }
 }
 
-export async function hydrateGalleryThumbnails(container: HTMLElement) {
-  const imgs = Array.from(
-    container.querySelectorAll<HTMLImageElement>("img[data-photo-src]"),
-  );
-  const concurrency = 6;
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < imgs.length) {
-      const img = imgs[cursor++];
-      const raw = img.dataset.photoSrc;
-      if (!raw || img.src === raw) continue;
-      const resolved = await resolveRenderableImageUrl(raw);
-      if (img.isConnected) img.src = resolved;
+let thumbObserver: IntersectionObserver | undefined;
+export function stopThumbnails() {
+  thumbObserver?.disconnect();
+  thumbObserver = undefined;
+}
+
+export function hydrateGalleryThumbnails(container: HTMLElement) {
+  stopThumbnails();
+  const pending: HTMLImageElement[] = [];
+  let active = 0;
+  const pump = () => {
+    while (active < 4 && pending.length && observer === thumbObserver) {
+      const img = pending.shift()!;
+      if (!img.isConnected) continue;
+      active++;
+      void resolveRenderableImageUrl(img.dataset.photoSrc!, true)
+        .then((url) => {
+          if (img.isConnected) img.src = url;
+        })
+        .catch(() => {
+          img.alt = "本机图片不可用";
+        })
+        .finally(() => {
+          active--;
+          pump();
+        });
     }
   };
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, imgs.length) }, () => worker()),
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        pending.push(entry.target as HTMLImageElement);
+      }
+      pump();
+    },
+    { root: container, rootMargin: "360px 0px" },
   );
+  thumbObserver = observer;
+  container
+    .querySelectorAll<HTMLImageElement>("img[data-photo-src]")
+    .forEach((img) => {
+      if (img.dataset.photoSrc !== img.src) observer.observe(img);
+    });
 }
 
 export {

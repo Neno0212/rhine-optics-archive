@@ -29,6 +29,12 @@ async function tauriInvoke<T>(
   return invoke<T>(cmd, args);
 }
 
+export function confirmArchiveChange(message: string): Promise<boolean> {
+  return isTauriDesktop()
+    ? tauriInvoke<boolean>("confirm_archive_change", { message })
+    : Promise.resolve(window.confirm(message));
+}
+
 // ================= IndexedDB Fallback for Web Preview =================
 const DB_NAME = "rhine-optics-vault";
 const STORE_NAME = "album";
@@ -49,12 +55,9 @@ function openDb(): Promise<IDBDatabase> {
 
 export async function loadPersistedAlbum(): Promise<PhotoRecord[] | null> {
   if (isTauriDesktop()) {
-    try {
-      const records = await tauriInvoke<PhotoRecord[]>("album_load");
-      return Array.isArray(records) && records.length > 0 ? records : null;
-    } catch {
-      return null;
-    }
+    const records = await tauriInvoke<PhotoRecord[]>("album_load");
+    persisted = snapshot(records);
+    return records.length ? records : null;
   }
   try {
     const db = await openDb();
@@ -72,10 +75,48 @@ export async function loadPersistedAlbum(): Promise<PhotoRecord[] | null> {
   }
 }
 
-export async function savePersistedAlbum(records: PhotoRecord[]): Promise<void> {
+// Serialize writes so that a slower AI update cannot overwrite a later edit.
+// Capture values before awaiting IPC; records are mutated in place by the UI.
+function snapshot(records: PhotoRecord[]) {
+  return new Map(records.map((r) => [r.id, JSON.stringify(r)]));
+}
+let persisted = new Map<string, string>();
+let writing = Promise.resolve();
+
+export async function storeOriginal(file: Blob) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>(
+    "vault_store",
+    new Uint8Array(await file.arrayBuffer()),
+  );
+}
+
+export async function savePersistedAlbum(
+  records: PhotoRecord[],
+): Promise<void> {
   if (isTauriDesktop()) {
-    await tauriInvoke("album_save", { records });
-    return;
+    const next = snapshot(records);
+    if (next.size !== records.length) throw new Error("档案编号重复");
+    const task = writing.then(async () => {
+      const changes = [];
+      for (const [id, value] of next) {
+        if (persisted.get(id) !== value) changes.push(JSON.parse(value));
+      }
+      const previous = [...persisted.keys()];
+      const ids = [...next.keys()];
+      const reorder =
+        previous.length !== ids.length ||
+        ids.some((id, i) => previous[i] !== id);
+      if (!changes.length && !reorder) return;
+      await tauriInvoke("album_save", { changes, order: reorder ? ids : null });
+      persisted = next;
+    });
+    writing = task.catch((error) => {
+      window.dispatchEvent(
+        new CustomEvent("vault-error", { detail: String(error) }),
+      );
+    });
+    return task;
   }
   try {
     const db = await openDb();
@@ -192,7 +233,9 @@ export async function getBiliAccount(): Promise<BiliAccount> {
 
 export async function generateBiliQr(): Promise<BiliQrGenerateResult> {
   if (!isTauriDesktop()) {
-    throw new Error("当前为浏览器预览模式，请在 macOS 桌面客户端中使用 B 站扫码登录");
+    throw new Error(
+      "当前为浏览器预览模式，请在 macOS 桌面客户端中使用 B 站扫码登录",
+    );
   }
   return tauriInvoke<BiliQrGenerateResult>("bili_qrcode_generate");
 }
@@ -225,34 +268,40 @@ export async function logoutBili(): Promise<void> {
 
 export async function uploadImageAsset(
   file: File,
-  convertWebp: boolean,
-  preparedOverride?: PreparedImageAsset,
+  prepared: PreparedImageAsset,
+  uploadToBili: boolean,
 ): Promise<UploadResult> {
-  const prepared =
-    preparedOverride ?? (await prepareImageForUpload(file, convertWebp));
-  if (isTauriDesktop()) {
-    const account = await getBiliAccount();
-    if (account.loggedIn) {
-      const res = await tauriInvoke<{
-        url: string;
-        width: number;
-        height: number;
-      }>("bili_upload_image", {
-        bytes: Array.from(prepared.bytes),
-        filename: prepared.filename,
-        mime: prepared.mime,
-      });
-      return {
-        url: res.url,
-        width: res.width || prepared.width,
-        height: res.height || prepared.height,
-        sizeBytes: prepared.bytes.byteLength,
-        format: prepared.format,
-        provider: "bilibili",
-      };
-    }
+  if (isTauriDesktop() && uploadToBili) {
+    const res = await tauriInvoke<{
+      url: string;
+      width: number;
+      height: number;
+    }>("bili_upload_image", {
+      bytes: Array.from(prepared.bytes),
+      filename: prepared.filename,
+      mime: prepared.mime,
+    });
+    return {
+      url: res.url,
+      width: res.width || prepared.width,
+      height: res.height || prepared.height,
+      sizeBytes: prepared.bytes.byteLength,
+      format: prepared.format,
+      provider: "bilibili",
+    };
   }
-  // Offline / preview mode fallback: store locally as Data URL
+  // Local archives retain the exact source file, including animation and metadata.
+  if (isTauriDesktop()) {
+    return {
+      url: await storeOriginal(file),
+      width: prepared.width,
+      height: prepared.height,
+      sizeBytes: file.size,
+      format: file.name.split(".").pop()?.toUpperCase() || prepared.format,
+      provider: "local",
+    };
+  }
+  // Browser preview remains self-contained in IndexedDB.
   return {
     url: prepared.dataUrl,
     width: prepared.width,
@@ -272,10 +321,12 @@ export async function deleteCachedImages(urls: string[]): Promise<void> {
   const clean = urls.filter((u) => Boolean(u) && !u.startsWith("data:"));
   for (const u of clean) {
     imageDataCache.delete(u);
+    imageDataCache.delete("small:" + u);
     pendingImageFetches.delete(u);
   }
   if (clean.length === 0 || !isTauriDesktop()) return;
   try {
+    await writing;
     await tauriInvoke<number>("cache_delete_images", { urls: clean });
   } catch {
     // non-fatal
@@ -286,26 +337,48 @@ export async function deleteCachedImages(urls: string[]): Promise<void> {
 const imageDataCache = new Map<string, string>();
 const pendingImageFetches = new Map<string, Promise<string>>();
 
-export async function resolveRenderableImageUrl(url: string): Promise<string> {
-  if (!url || url.startsWith("data:") || url.startsWith("blob:")) return url;
-  const cached = imageDataCache.get(url);
-  if (cached) return cached;
-  if (isTauriDesktop() && /hdslb\.com/i.test(url)) {
-    const inflight = pendingImageFetches.get(url);
-    if (inflight) return inflight;
-    const req = tauriInvoke<string>("proxy_fetch_image", { url })
-      .then((dataUrl) => {
-        imageDataCache.set(url, dataUrl);
-        return dataUrl;
-      })
-      .catch(() => url)
-      .finally(() => {
-        pendingImageFetches.delete(url);
-      });
-    pendingImageFetches.set(url, req);
-    return req;
+export async function resolveRenderableImageUrl(
+  url: string,
+  small = false,
+): Promise<string> {
+  if (
+    !isTauriDesktop() ||
+    !(url.startsWith("vault:") || /hdslb\.com/i.test(url))
+  )
+    return url;
+  const key = small ? "small:" + url : url;
+  const cached = imageDataCache.get(key);
+  if (cached) {
+    imageDataCache.delete(key);
+    imageDataCache.set(key, cached);
+    return cached;
   }
-  return url;
+  const inflight = pendingImageFetches.get(key);
+  if (inflight) return inflight;
+  const request = (async () => {
+    let data: string;
+    try {
+      data = await tauriInvoke<string>("vault_read", { source: url, small });
+    } catch (error) {
+      if (url.startsWith("vault:")) throw error;
+      data = await tauriInvoke<string>("proxy_fetch_image", { url }).catch(
+        () => url,
+      );
+    }
+    if (data !== url) {
+      imageDataCache.set(key, data);
+      let size = 0;
+      for (const value of imageDataCache.values()) size += value.length;
+      for (const [id, value] of imageDataCache) {
+        if (size <= 48 * 1024 * 1024 && imageDataCache.size <= 256) break;
+        imageDataCache.delete(id);
+        size -= value.length;
+      }
+    }
+    return data;
+  })().finally(() => pendingImageFetches.delete(key));
+  pendingImageFetches.set(key, request);
+  return request;
 }
 
 // ================= Optical AI Engine Bridge (AMD Radeon Cloud / NVIDIA NIM / Custom) =================
@@ -437,7 +510,10 @@ export async function loadAiConfig(): Promise<AiConfig> {
   try {
     const raw = localStorage.getItem(AI_CONFIG_STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_AI_CONFIG, ...(JSON.parse(raw) as Partial<AiConfig>) };
+      return {
+        ...DEFAULT_AI_CONFIG,
+        ...(JSON.parse(raw) as Partial<AiConfig>),
+      };
     }
   } catch {}
   return { ...DEFAULT_AI_CONFIG };
@@ -480,9 +556,7 @@ export async function listAiModels(
   const ids = (payload.data ?? [])
     .map((m) => m.id?.trim())
     .filter((id): id is string => Boolean(id));
-  const vision = ids
-    .filter(isVisionModelId)
-    .sort((a, b) => a.localeCompare(b));
+  const vision = ids.filter(isVisionModelId).sort((a, b) => a.localeCompare(b));
   const other = ids
     .filter((id) => !isVisionModelId(id))
     .sort((a, b) => a.localeCompare(b));
@@ -506,7 +580,12 @@ export async function analyzeImageWithAi(
     });
   }
   const cfg = overrideConfig ?? (await loadAiConfig());
-  const routes: Array<{ label: string; baseUrl: string; model: string; keys: string[] }> = [];
+  const routes: Array<{
+    label: string;
+    baseUrl: string;
+    model: string;
+    keys: string[];
+  }> = [];
 
   const primaryBase = normalizeBaseUrl(cfg.baseUrl);
   const primaryKeys = parseApiKeys(cfg.apiKey);
@@ -571,7 +650,10 @@ export async function analyzeImageWithAi(
               {
                 role: "user",
                 content: [
-                  { type: "text", text: `原始文件名：${filename}。请分析图像并输出 JSON。` },
+                  {
+                    type: "text",
+                    text: `原始文件名：${filename}。请分析图像并输出 JSON。`,
+                  },
                   { type: "image_url", image_url: { url: imageDataUrl } },
                 ],
               },
@@ -607,7 +689,9 @@ export async function analyzeImageWithAi(
           break;
         }
         const data = (await resp.json()) as {
-          choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+          choices?: Array<{
+            message?: { content?: string | Array<{ text?: string }> };
+          }>;
         };
         const rawContent = data.choices?.[0]?.message?.content;
         const text =
@@ -629,7 +713,10 @@ export async function analyzeImageWithAi(
             : undefined;
         const tags = Array.isArray(parsed.tags)
           ? parsed.tags
-              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+              .filter(
+                (x): x is string =>
+                  typeof x === "string" && x.trim().length > 0,
+              )
               .map((s) => s.trim())
               .slice(0, 6)
           : [];
@@ -639,7 +726,9 @@ export async function analyzeImageWithAi(
             : undefined;
         const ocrRaw = parsed.ocrText ?? parsed.ocr_text;
         const ocrText =
-          typeof ocrRaw === "string" && ocrRaw.trim() ? ocrRaw.trim() : undefined;
+          typeof ocrRaw === "string" && ocrRaw.trim()
+            ? ocrRaw.trim()
+            : undefined;
         return {
           title,
           category,
@@ -658,5 +747,7 @@ export async function analyzeImageWithAi(
       }
     }
   }
-  throw new Error(routes.length > 1 ? `主/备线路均失败：${lastError}` : lastError);
+  throw new Error(
+    routes.length > 1 ? `主/备线路均失败：${lastError}` : lastError,
+  );
 }

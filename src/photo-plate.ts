@@ -59,7 +59,7 @@ export class PhotoPlate {
 
   async update(record: PhotoRecord) {
     const token = ++this.renderToken;
-    const renderUrl = await resolveRenderableImageUrl(record.source);
+    const renderUrl = await resolveRenderableImageUrl(record.source).catch(() => "");
     if (token !== this.renderToken) return;
 
     const img = new Image();

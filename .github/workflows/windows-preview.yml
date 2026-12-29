@@ -1,0 +1,60 @@
+name: Windows preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/optical-vault]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build Windows app and NSIS installer
+        run: npm run tauri build -- --bundles nsis
+      - name: Test the vault on Windows
+        run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol --lib
+      - name: Check window startup and SQLite initialization
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'src-tauri/target/release/rhine-optics-archive.exe'
+          $db = Join-Path $env:APPDATA 'com.rhineoptics.archive/archive.sqlite'
+          $app = Start-Process -FilePath $exe.Path -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(90)
+            do {
+              Start-Sleep -Seconds 2
+              $app.Refresh()
+              if ($app.HasExited) { throw "App exited during startup ($($app.ExitCode))" }
+              if ($app.MainWindowHandle -ne 0 -and $app.Responding -and (Test-Path $db)) {
+                if ((Get-Item $db).Length -gt 0) {
+                  Write-Host "Window ready: $($app.MainWindowTitle), SQLite initialized."
+                  break
+                }
+              }
+              if ((Get-Date) -gt $deadline) { throw 'Timed out waiting for the window or SQLite database' }
+            } while ($true)
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+          Get-FileHash -Algorithm SHA256 'src-tauri/target/release/bundle/nsis/*.exe' | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rhine-Optics-Archive-Windows-Preview
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

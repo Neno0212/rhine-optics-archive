@@ -220,7 +220,7 @@
   pointer-events: none;
 }
 
-html[data-tauri="true"] .macos-titlebar-drag {
+html[data-platform="macos"] .macos-titlebar-drag {
   pointer-events: auto;
 }
 
@@ -1445,3 +1445,5 @@ html[data-tauri="true"] .macos-titlebar-drag {
   color: inherit;
   cursor: pointer;
 }
+
+.quick-copy-link[hidden], .gallery-card-copy[hidden] { display: none; }

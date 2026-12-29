@@ -72,6 +72,10 @@ import { enableGamepad, isGamepadEvent, onInputDevice } from "./gamepad";
 let wallpaperEffects: WallpaperEffects | undefined;
 
 import "./album-ui.css";
+import { observatoryMarkup } from "./observatory";
+import { installTray, trayStatus } from "./tray";
+import { stopThumbnails } from "./album-features";
+import { confirmArchiveChange, resolveRenderableImageUrl } from "./album-bridge";
 import {
   deleteCachedImages,
   isTauriDesktop,
@@ -129,6 +133,7 @@ import {
 
 if (isTauriDesktop()) {
   document.documentElement.dataset.tauri = "true";
+  document.documentElement.dataset.platform = /Win/.test(navigator.platform) ? "windows" : "macos";
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -143,6 +148,7 @@ $("#stage").innerHTML = `
   <nav class="system-nav" aria-label="系统导航">
     <button data-action="upload" title="上传图像至 B 站图床 (快捷键 U / ⌘O)">＋ 上传归档 <span class="key">U</span></button>
     <button data-action="search" title="打开相册目录 (快捷键 / / ⌘K)"><span class="nav-glyph">⌕</span> 相册目录 <span class="key">/</span></button>
+    <button data-action="observatory" aria-label="光学观测台" title="光学观测台 (O)">光学观测台 <span class="key">O</span></button>
     <button data-action="saved" aria-label="查看收藏档案" title="收藏档案">＋ 收藏 <span id="saved-count">00</span></button>
     <button class="settings-button" data-action="settings" aria-label="B站账号与系统设置" title="B站账号与系统设置 (快捷键 ⌘,)"><span class="nav-status-dot" id="nav-bili-dot" aria-hidden="true"></span>账号设置 <span class="key">,</span></button>
   </nav>
@@ -195,13 +201,14 @@ let mode: Mode = "boot",
   bootStart = 0,
   lastStep = "",
   ready = false;
-let modal: "search" | "saved" | "settings" | null = null,
+let modal: "observatory" | "search" | "saved" | "settings" | null = null,
   searchQuery = "",
   filter = "全部档案";
 let bulkMode = false;
 const bulkSelected = new Set<string>();
 let colorFilter: ColorTone | "all" = "all";
 let tagFilter = "";
+let privateOnly = false;
 let cachedAiModels: string[] = [];
 let activeTab = "overview";
 const reviewParams = new URLSearchParams(location.search);
@@ -370,6 +377,7 @@ $("#stage").inert = true;
 $(".mobile-entry").inert = true;
 let biliAccount: BiliAccount = { loggedIn: false };
 function syncAccountStatusUi() {
+  if (isTauriDesktop()) void trayStatus(biliAccount.loggedIn ? "B 站图床已连接" : "仅归档至本机");
   const el = document.getElementById("footer-bili-status");
   if (el) {
     el.textContent = biliAccount.loggedIn
@@ -661,6 +669,7 @@ function stepColumn(direction: number) {
 function updateSelection(navigation?: ArchiveNavigation) {
   const r = records[selected] ?? records[0];
   if (!r) return;
+  $(".quick-copy-link").hidden = r.source.startsWith("vault:");
   const { lane } = fileLocation(selected);
   const files = columnFiles(lane);
   selectionTitle.update({
@@ -777,7 +786,14 @@ function renderDetail() {
   <div class="detail-tabs" role="tablist"><button id="tab-overview" class="active" role="tab" aria-controls="tab-panel" aria-selected="true" data-tab="overview">01 <span>图像概览</span></button><button id="tab-notes" role="tab" aria-controls="tab-panel" aria-selected="false" data-tab="notes">02 <span>全部外链</span></button><button id="tab-history" role="tab" aria-controls="tab-panel" aria-selected="false" data-tab="history">03 <span>编辑与管理</span></button><i class="tab-indicator" aria-hidden="true"></i></div>
   <div id="tab-panel" class="tab-panel" role="tabpanel">${overview()}</div>
   <div class="detail-actions"><button class="solid-button" data-action="bookmark">${saved.has(r.id) ? "− REMOVE FROM SAVED" : "＋ SAVE ARCHIVE"}<span>${saved.has(r.id) ? "已收藏" : "收藏图像"}</span></button><a class="export-button" href="${escapeHtml(r.source)}" download="${escapeHtml(r.title)}.${escapeHtml(r.format.toLowerCase())}" target="_blank" rel="noopener" aria-label="下载 ${escapeHtml(r.title)}">DOWNLOAD <span>↓</span></a></div>
-  <div class="detail-footnote"><span>${r.isDemo ? "内置演示样本 · 拖拽或 Cmd+V 可传你的图" : "私人影像记录 · 本地加密存储"}</span><span>${String(selected + 1).padStart(3, "0")} / ${String(records.length).padStart(3, "0")}</span></div>`;
+  <div class="detail-footnote"><span>${r.isDemo ? "内置演示样本 · 拖拽或 Cmd+V 可传你的图" : "私人影像记录 · 本机索引"}</span><span>${String(selected + 1).padStart(3, "0")} / ${String(records.length).padStart(3, "0")}</span></div>`;
+  if (r.source.startsWith("vault:")) {
+    const link = $<HTMLAnchorElement>(".export-button");
+    link.removeAttribute("href");
+    link.removeAttribute("target");
+    void resolveRenderableImageUrl(r.source).then(url => {link.href = url;})
+      .catch(() => notify("本机原图不可用"));
+  }
   $("#detail-content").setAttribute("tabindex", "-1");
   $('[data-action="bookmark"]').setAttribute(
     "aria-pressed",
@@ -832,6 +848,7 @@ function overview() {
 }
 function linksTabMarkup() {
   const r = records[selected] ?? records[0];
+  if (r.source.startsWith("vault:")) return '<div class="panel-label">LOCAL VAULT / 本机原图</div><p>此影像仅保存在本机，尚无外链。</p>';
   const links = buildLinkFormats(r);
   return `
     <div class="panel-label">ENDPOINT LINKS / 外链格式</div>
@@ -912,11 +929,13 @@ function openModal(kind: NonNullable<typeof modal>) {
   filter = "全部档案";
   colorFilter = "all";
   tagFilter = "";
+  privateOnly = false;
   audio.play("page-open");
   renderModal();
 }
 function closeModal(afterClose?: () => void) {
   stopQrPolling();
+  stopThumbnails();
   bulkMode = false;
   bulkSelected.clear();
   if (!modal) {
@@ -975,6 +994,7 @@ function syncAiQueueUi(snap: AiQueueSnapshot) {
     resumeBtn.outerHTML = aiResumeButtonMarkup(snap);
   }
   if (snap.lastUpdatedId) {
+    if (modal === "observatory" && !modalClosing) refreshObservatory();
     updateSelection();
     if (modal === "search" || modal === "saved") {
       renderResults();
@@ -988,9 +1008,21 @@ function syncAiQueueUi(snap: AiQueueSnapshot) {
 
 subscribeAiQueue(syncAiQueueUi);
 
+function refreshObservatory() {
+  const view = document.querySelector(".observatory");
+  if (!view) return;
+  const template = document.createElement("template");
+  template.innerHTML = observatoryMarkup(records,archiveColumns,saved);
+  for (const name of [".obs-stats",".obs-panels",".obs-footer"]) {
+    view.querySelector(name)?.replaceWith(template.content.querySelector(name)!);
+  }
+}
+
 function renderModal() {
   if (!modal) return;
   modalTransition?.dispose();
+  stopThumbnails();
+  const observing = modal === "observatory";
   const isSettings = modal === "settings";
   const isSaved = modal === "saved";
   const qSnap = getAiQueueSnapshot();
@@ -1023,14 +1055,14 @@ function renderModal() {
 
   const colorBar = `<div class="gallery-color-bar"><div class="color-filter-group">${COLOR_TONES.map((t) => `<button type="button" class="color-filter-btn ${colorFilter === t.id ? "active" : ""}" data-color-filter="${t.id}" title="按色系筛选：${escapeHtml(t.label)}"><i class="color-filter-dot" style="background:${t.swatch}"></i><span>${escapeHtml(t.label)}</span></button>`).join("")}</div><span id="active-tag-pill-slot">${tagFilter ? `<button type="button" class="active-tag-pill" data-clear-tag-filter title="清除标签筛选">#${escapeHtml(tagFilter)} ×</button>` : ""}</span></div>`;
 
-  $("#modal-root").innerHTML =
+  $("#modal-root").innerHTML = observing ? observatoryMarkup(records, archiveColumns, saved) :
     `<div class="modal-backdrop"><section class="terminal-modal ${isSettings ? "settings-modal" : "gallery-modal"}" role="dialog" aria-modal="true" aria-label="${isSettings ? "账号与系统设置" : isSaved ? "收藏图像" : "相册目录"}"><div class="modal-top"><span>RHINE OPTICS / ${isSettings ? "ACCOUNT & PREFERENCES" : "VISUAL DIRECTORY"}</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>${isSettings ? settingsMarkup() : `<h2>${isSaved ? "SAVED PHOTOS" : "VISUAL CATALOG"}<small>${isSaved ? "收藏的图像档案" : "全部私人影像相册"}</small></h2>${heroCards}<div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="搜索图片名称、编号、标签、OCR 文字或备注" aria-label="搜索相册"/><span class="key">ESC</span></div><div class="gallery-filter-bar"><div class="category-filters">${categories.map((c) => `<button data-filter="${escapeHtml(c)}" class="${c === filter ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><div class="gallery-filter-actions">${aiResumeButtonMarkup(qSnap)}<button type="button" id="bulk-toggle-btn" class="bulk-toggle-btn ${bulkMode ? "active" : ""}" data-bulk-action="toggle">${bulkMode ? "完成管理" : "批量管理"}</button></div></div>${colorBar}<div id="gallery-bulk-bar" class="gallery-bulk-bar" ${bulkMode ? "" : "hidden"}></div><div id="search-results" class="gallery-grid"></div><div class="modal-bottom"><span id="result-count"></span><span>LOCAL PRIVATE VAULT <i>●</i> ${biliAccount.loggedIn ? "BILIBILI LINKED" : "OFFLINE READY"}</span></div>`}</section></div>`;
   const backdrop = $(".modal-backdrop");
   backdrop.hidden = true;
   modalTransition = new SurfaceTransition(backdrop, $(".terminal-modal"));
   modalTransition.show(!motionActive("surfaceTransitions"));
   if (isSettings) updateQualitySummary();
-  if (!isSettings) {
+  if (!isSettings && !observing) {
     renderResults();
     requestAnimationFrame(() => {
       if (backdrop.isConnected && !modalClosing) $("#archive-search").focus();
@@ -1052,6 +1084,7 @@ function getFilteredGalleryRecords() {
     .map((r, i) => ({ r, i }))
     .filter(
       ({ r }) =>
+        (!privateOnly || !r.isDemo) &&
         (modal !== "saved" || saved.has(r.id)) &&
         (filter === "全部档案" || r.category === filter) &&
         (colorFilter === "all" || r.colorTone === colorFilter) &&
@@ -1125,12 +1158,12 @@ function renderResults() {
                   )
                   .join("")}</div>`
               : "";
-          return `<article class="gallery-card ${bulkMode && isSel ? "bulk-selected" : ""}" data-result="${i}" data-record-id="${escapeHtml(r.id)}"><div class="gallery-thumb-wrap"><img data-photo-src="${escapeHtml(r.source)}" src="${r.source.startsWith("data:") ? escapeHtml(r.source) : ""}" alt="${escapeHtml(r.title)}" loading="lazy" /><span class="gallery-badge">${escapeHtml(r.id)} · ${escapeHtml(r.format)}</span>${cornerControls}${aiPill}${spectrumBar}</div><div class="gallery-card-meta"><div class="gallery-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>${tagPills}<div class="gallery-card-sub"><span>${escapeHtml(r.category)}</span><button type="button" class="gallery-card-copy" data-grid-copy="${i}">复制直链</button></div></div></article>`;
+          return `<article class="gallery-card ${bulkMode && isSel ? "bulk-selected" : ""}" data-result="${i}" data-record-id="${escapeHtml(r.id)}"><div class="gallery-thumb-wrap"><img data-photo-src="${escapeHtml(r.source)}" src="${r.source.startsWith("data:") ? escapeHtml(r.source) : ""}" alt="${escapeHtml(r.title)}" loading="lazy" /><span class="gallery-badge">${escapeHtml(r.id)} · ${escapeHtml(r.format)}</span>${cornerControls}${aiPill}${spectrumBar}</div><div class="gallery-card-meta"><div class="gallery-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>${tagPills}<div class="gallery-card-sub"><span>${escapeHtml(r.category)}</span><button type="button" class="gallery-card-copy" data-grid-copy="${i}" ${r.source.startsWith("vault:") ? "hidden" : ""}>复制直链</button></div></div></article>`;
         })
         .join("")
     : `<div class="empty-results" style="grid-column:1/-1"><span>∅</span><strong>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "尚无收藏图像" : "没有匹配的图像档案"}</strong><p>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "在图像卡片右上角点击「☆」即可收藏在此处。" : "试试其他关键词、色系或重置筛选。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部相册 →" : "重置筛选 →"}</button></div>`;
   $("#result-count").textContent =
-    `${String(results.length).padStart(2, "0")} SPECIMENS FOUND`;
+    `${String(results.length).padStart(2, "0")} SPECIMENS FOUND${privateOnly ? " · 仅私人档案" : ""}`;
   syncBulkBar();
   void hydrateGalleryThumbnails(grid);
 }
@@ -1314,10 +1347,35 @@ function readAiConfigFromForm(): AiConfig {
   };
 }
 
-async function handleAlbumFiles(files: FileList | File[]) {
+window.addEventListener("vault-error", e => notify("保存失败 · " + (e as CustomEvent).detail));
+
+let importQueue = Promise.resolve();
+function handleAlbumFiles(files: FileList | File[], background = false) {
+  const batch = Array.from(files);
+  importQueue = importQueue.then(() => importBatch(batch,background)).catch(error=>{
+    notify("归档失败 · " + String(error));
+    if (background) void trayStatus("归档失败 · " + String(error));
+  });
+  return importQueue;
+}
+async function importBatch(files: File[], background: boolean) {
   const currentCat =
     archiveColumns[fileLocation(selected).lane] ?? archiveColumns[0];
-  const added = await ingestUploadedFiles(files, currentCat, notify);
+  const added = await ingestUploadedFiles(files, currentCat, background ? message => {
+    void trayStatus(message);
+    if (!document.hidden) notify(message);
+  } : notify, () => {
+    // Each prepend shifts the selected record, including during a long batch.
+    selected++;
+    columnMemory.forEach((index,lane) => { if (index != null) columnMemory[lane] = index + 1; });
+  });
+  if (background && added.length) {
+    scene?.select(selected);
+    updateSelection();
+    if (modal === "search" || modal === "saved") renderResults();
+    if (modal === "observatory") refreshObservatory();
+    return;
+  }
   if (added.length > 0) {
     closeModal(() => {
       select(0);
@@ -1353,7 +1411,12 @@ document.addEventListener("submit", (e) => {
   notify("图像档案已更新并保存");
 });
 
-document.addEventListener("click", (e) => {
+async function confirmLocalRemoval(sources: string[]) {
+  const local = sources.filter(source => source.startsWith("vault:")).length;
+  return !local || confirmArchiveChange(`将移除 ${sources.length} 条档案，其中 ${local} 条使用本机原图。没有其他档案引用的原图也将删除。继续吗？`);
+}
+
+document.addEventListener("click", async (e) => {
   const themeButton = (e.target as Element).closest<HTMLElement>(
     "[data-color-theme]",
   );
@@ -1367,6 +1430,17 @@ document.addEventListener("click", (e) => {
   if (modalClosing) return;
 
   const target = e.target as Element;
+  const obs = target.closest<HTMLElement>("[data-obs-track],[data-obs-tone],[data-obs-tag]");
+  if (obs && modal === "observatory") {
+    const {obsTrack,obsTone,obsTag} = obs.dataset;
+    modal = "search";
+    privateOnly = true;
+    filter = archiveColumns[Number(obsTrack)] ?? "全部档案";
+    colorFilter = (obsTone as ColorTone) || "all";
+    tagFilter = obsTag || "";
+    renderModal();
+    return;
+  }
   const colBtn = target.closest<HTMLElement>("[data-col-action]");
   if (colBtn) {
     e.stopPropagation();
@@ -1601,6 +1675,8 @@ document.addEventListener("click", (e) => {
         return;
       }
       const count = bulkSelected.size;
+      const sources = records.filter(r => bulkSelected.has(r.id)).map(r => r.source);
+      if (!(await confirmLocalRemoval(sources))) return;
       for (const id of bulkSelected) saved.delete(id);
       const removedUrls = removePhotoRecordsBatch(bulkSelected);
       bulkSelected.clear();
@@ -1644,6 +1720,7 @@ document.addEventListener("click", (e) => {
     const id = gridDelBtn.dataset.gridDel!;
     const rec = records.find((r) => r.id === id);
     if (!rec) return;
+    if (!(await confirmLocalRemoval([rec.source]))) return;
     removePhotoRecord(id);
     saved.delete(id);
     bulkSelected.delete(id);
@@ -1746,7 +1823,7 @@ document.addEventListener("click", (e) => {
       $<HTMLInputElement>("#album-import-input").click();
     } else if (act === "open-data-dir") {
       void openLocalDataDir()
-        .then((dir) => notify(dir ? `已在 Finder 打开：${dir}` : "仅桌面客户端支持打开本机目录"))
+        .then((dir) => notify(dir ? `已打开数据目录：${dir}` : "仅桌面客户端支持打开本机目录"))
         .catch((err) => notify(err instanceof Error ? err.message : String(err)));
     }
     return;
@@ -1816,6 +1893,7 @@ document.addEventListener("click", (e) => {
   if (action === "delete-photo") {
     const rec = records[selected];
     if (!rec) return;
+    if (!(await confirmLocalRemoval([rec.source]))) return;
     removePhotoRecord(rec.id);
     saved.delete(rec.id);
     try {
@@ -1873,7 +1951,7 @@ document.addEventListener("click", (e) => {
     setMode("archive");
     audio.play("back");
   }
-  if (action === "search" || action === "saved" || action === "settings") {
+  if (action === "observatory" || action === "search" || action === "saved" || action === "settings") {
     el.focus({ preventScroll: true });
     openModal(action);
   }
@@ -1896,6 +1974,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (action === "reset-search") {
+    privateOnly = false;
     modal = "search";
     searchQuery = "";
     filter = "全部档案";
@@ -2082,6 +2161,12 @@ document.addEventListener("keydown", (e) => {
       tabs[(tabs.indexOf(activeTab) + (e.key === "ArrowRight" ? 1 : 2)) % 3],
     );
     $<HTMLButtonElement>(`[data-tab="${activeTab}"]`).focus();
+    return;
+  }
+  if (e.key?.toLowerCase() === "o" && !mod && !e.altKey) {
+    e.preventDefault();
+    if (mode === "boot") setMode("archive");
+    openModal("observatory");
     return;
   }
   if (e.key === "/") {
@@ -2467,7 +2552,9 @@ async function start() {
       syncThreeButton();
     }
     const [persisted, account] = await Promise.all([
-      loadPersistedAlbum(),
+      loadPersistedAlbum().catch(error => {
+        throw new Error("档案库读取失败 · " + String(error));
+      }),
       getBiliAccount(),
       initAiConfig(),
       scene?.load(),
@@ -2504,7 +2591,13 @@ async function start() {
       completeStartup(false);
     }
     syncAiQueueUi(getAiQueueSnapshot());
+    if (isTauriDesktop()) void installTray(biliAccount.loggedIn, files => handleAlbumFiles(files, true))
+      .catch(error => notify("系统托盘初始化失败 · " + String(error)));
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith("档案库读取失败")) {
+      $("#loading").innerHTML = `<div class="error-state"><strong>ARCHIVE OFFLINE</strong><p>${escapeHtml(error.message)}</p><button onclick="location.reload()">重新读取 ↗</button></div>`;
+      return;
+    }
     console.error(error);
     $("#loading").innerHTML =
       '<div class="error-state"><strong>CONNECTION INTERRUPTED</strong><p>三维档案资源未能载入。请确认浏览器已启用硬件加速，然后重新连接。</p><button onclick="location.reload()">RECONNECT →</button></div>';

@@ -14,7 +14,7 @@ pub struct StoredAuth {
     pub updated_at: Option<String>,
 }
 
-fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
@@ -62,8 +62,7 @@ pub fn load_auth(app: &AppHandle) -> Result<Option<StoredAuth>, String> {
         return Ok(None);
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("读取凭证失败: {e}"))?;
-    let auth: StoredAuth =
-        serde_json::from_str(&raw).map_err(|e| format!("解析凭证失败: {e}"))?;
+    let auth: StoredAuth = serde_json::from_str(&raw).map_err(|e| format!("解析凭证失败: {e}"))?;
     if auth.sessdata.trim().is_empty() {
         return Ok(None);
     }
@@ -84,25 +83,7 @@ pub fn clear_auth(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-pub fn load_album_json(app: &AppHandle) -> Result<serde_json::Value, String> {
-    let path = app_dir(app)?.join("album.json");
-    if !path.exists() {
-        return Ok(serde_json::Value::Array(vec![]));
-    }
-    let raw = fs::read_to_string(&path).map_err(|e| format!("读取相册失败: {e}"))?;
-    let val: serde_json::Value =
-        serde_json::from_str(&raw).map_err(|e| format!("解析相册失败: {e}"))?;
-    Ok(val)
-}
-
-pub fn save_album_json(app: &AppHandle, records: &serde_json::Value) -> Result<(), String> {
-    let path = app_dir(app)?.join("album.json");
-    let raw =
-        serde_json::to_string_pretty(records).map_err(|e| format!("序列化相册失败: {e}"))?;
-    write_atomic(&path, &raw, false)
-}
-
-fn cache_key(url: &str) -> String {
+pub fn cache_key(url: &str) -> String {
     let mut hash: u64 = 0xcbf29ce484222325;
     for b in url.as_bytes() {
         hash ^= u64::from(*b);
@@ -147,12 +128,28 @@ pub fn cache_delete_images(app: &AppHandle, urls: &[String]) -> usize {
     let Ok(dir) = cache_dir(app) else {
         return 0;
     };
+    let Ok(root) = app_dir(app) else { return 0 };
+    // A source can be shared by multiple records. Only release unreferenced files
+    // after the index change is committed successfully.
+    let Ok(in_use) = crate::vault::sources(&root) else {
+        return 0;
+    };
     let mut removed = 0usize;
     for url in urls {
-        if url.is_empty() || url.starts_with("data:") {
+        if url.is_empty() || url.starts_with("data:") || in_use.contains(url) {
+            continue;
+        }
+        if url.starts_with("vault:") {
+            if let Ok(id) = crate::vault::key(url) {
+                let _ = fs::remove_file(root.join("thumbnails").join(id));
+                if fs::remove_file(root.join("originals").join(id)).is_ok() {
+                    removed += 1;
+                }
+            }
             continue;
         }
         let key = cache_key(url);
+        let _ = fs::remove_file(root.join("thumbnails").join(&key));
         let bin = dir.join(format!("{key}.bin"));
         let mime = dir.join(format!("{key}.mime"));
         if bin.exists() && fs::remove_file(&bin).is_ok() {
