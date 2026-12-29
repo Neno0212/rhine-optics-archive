@@ -58,3 +58,41 @@ jobs:
           name: Rhine-Optics-Archive-Windows-Preview
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+  installed-app:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rhine-Optics-Archive-Windows-Preview
+          path: installer
+      - name: Install preview on a clean Windows runner
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem 'installer/*-setup.exe' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'RhinePreview'
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList "/S","/D=$dir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed ($($setup.ExitCode))" }
+          $exe = Join-Path $dir 'rhine-optics-archive.exe'
+          if (!(Test-Path $exe)) { throw "Executable not installed in $dir" }
+          "RHINE_TEST_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Install WebView2 test client only
+        run: npm install --prefix scripts --ignore-scripts --no-save --package-lock=false --no-audit --no-fund playwright-core@1.56.1
+      - name: Exercise the installed app and verify persistence across launches
+        env:
+          RHINE_TEST_RUNNER: ${{ runner.environment }}
+        run: node --experimental-strip-types scripts/windows-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-UI
+          path: windows-ui/*.png
+          if-no-files-found: warn
