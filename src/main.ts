@@ -1,3 +1,4 @@
+import { bindGalleryZoom } from "./gallery-zoom";
 import { carryFavorites, type IdRepair } from "./archive-ids";
 import { version as appVersion } from "../package.json";
 import { isWindows, pasteShortcut, shortcutModifier } from "./shortcuts";
@@ -1054,6 +1055,7 @@ function renderModal() {
   modalTransition.show(!motionActive("surfaceTransitions"));
   if (isSettings) updateQualitySummary();
   if (!isSettings && !observing) {
+    bindGalleryZoom($("#search-results"));
     const tags = $<HTMLSelectElement>("#catalog-tag");
     const refreshTags = () => {
       const choices = new Set<string>();

@@ -1,3 +1,4 @@
+import { zoomControls } from "./gallery-zoom";
 import { type PhotoRecord, type ColorTone } from "./album-types";
 import { escapeHtml as esc } from "./html";
 import { COLOR_TONES } from "./optical-analysis";
@@ -27,7 +28,7 @@ export function galleryMarkup(view: Catalog) {
         <label class="search-field"><span></span><input type="search" id="archive-search" value="${esc(query)}" placeholder="名称、编号、标签或正文" aria-label="搜索相册" autocomplete="off"></label>
         <button class="catalog-upload" data-action="upload" title="拖入图片、按 ${pasteShortcut} 贴图，或选择文件"><b>＋</b> 上传</button>
         <details class="catalog-tools">
-          <summary aria-label="更多操作" title="更多操作">•••</summary>
+          <summary aria-label="相册工具" title="相册工具"><svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 3h14v3H2zM3.5 6v9h11V6M7 9.5h4"/></svg><span>工具</span></summary>
           <div class="catalog-popover">
             <button data-action="settings">${linked ? "管理 B 站账号" : "登录 B 站"} ↗</button>
             <button data-bili-action="export-backup">导出相册备份</button>
@@ -52,7 +53,7 @@ export function galleryMarkup(view: Catalog) {
       </div>
       <div id="gallery-bulk-bar" class="gallery-bulk-bar" hidden></div>
       <div id="search-results" class="gallery-grid"></div>
-      <div class="modal-bottom"><span id="result-count" aria-live="polite"></span><span>${linked ? "BILIBILI LINKED" : "LOCAL VAULT"} <i>◆</i> ${pasteShortcut} 贴图</span></div>
+      <div class="modal-bottom"><span id="result-count" aria-live="polite"></span><span>${linked ? "BILIBILI LINKED" : "LOCAL VAULT"} <i>◆</i> ${pasteShortcut} 贴图</span>${zoomControls}</div>
     </section>
   </div>`;
 }

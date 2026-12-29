@@ -28,12 +28,23 @@ const samples = DEMO_RECORDS.map((r, i) => ({
   department: "本机 · 测试档案",
   tags: r.tags.filter((t) => t !== "示例"),
 }));
-// Two distinct blue records share a legacy ID. The later valid ID X-010
-// must be reserved before assigning X-011 to the second blue record.
+// Populate enough rows to measure the visible grid at every zoom level.
+const base = [...samples];
+for (let i = base.length; i < 42; i++) {
+  const source = base[(i * 7 + Math.floor(i / 10)) % base.length];
+  samples.push({
+    ...source,
+    id: "X-" + String(i + 1).padStart(3, "0"),
+    colorTone: "neutral",
+    title: source.title + " · " + (i + 1),
+  });
+}
+// Two blue records share a legacy ID. Reserve all later valid IDs first.
 const legacy = JSON.stringify(
   samples.map((r, i) => (i === 3 ? { ...r, id: samples[1].id } : r)),
 );
-samples[3].id = "X-011";
+const repairedId = "X-" + String(samples.length + 1).padStart(3, "0");
+samples[3].id = repairedId;
 writeFileSync(join(vault, "album.json"), legacy, { flag: "wx" });
 const image = resolve("src-tauri/icons/128x128.png");
 const importedId = "X-" + String(samples.length + 2).padStart(3, "0");
@@ -277,20 +288,77 @@ await withApp(9223, async (page, capture) => {
     }),
     "Catalog must prioritize the photo grid",
   );
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll(".gallery-card img")]
-      .slice(0, 6)
-      .every((img) => img.naturalWidth > 0),
+  const layout = async (name) => {
+    await page.waitForFunction(() => {
+      const area = document
+        .querySelector(".gallery-grid")
+        .getBoundingClientRect();
+      return [...document.querySelectorAll(".gallery-card img")].every(
+        (img) => {
+          const rect = img.getBoundingClientRect();
+          return (
+            rect.top >= area.bottom ||
+            rect.bottom <= area.top ||
+            img.naturalWidth > 0
+          );
+        },
+      );
+    });
+    const report = await page.locator(".gallery-grid").evaluate((grid) => {
+      const bounds = grid.getBoundingClientRect();
+      return {
+        level: grid.dataset.zoom,
+        columns: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+        visible: [...grid.querySelectorAll(".gallery-card")].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= bounds.top - 1 && r.bottom <= bounds.bottom + 1;
+        }).length,
+        overflow: grid.scrollWidth - grid.clientWidth,
+      };
+    });
+    console.log(name, report);
+    assert.equal(report.overflow, 0);
+    await capture(name);
+    return report;
+  };
+  await click(".catalog-heading summary");
+  assert.ok(
+    await page
+      .locator(".catalog-heading [data-bili-action=export-backup]")
+      .isVisible(),
   );
-  await capture("04-catalog");
+  await click(".catalog-heading summary");
+  const standard = await layout("04-catalog");
+  assert.equal(standard.level, "2");
+  await click("[data-zoom-in]");
+  const large = await layout("06-large");
+  await page.locator(".gallery-zoom input").evaluate((input) => {
+    input.value = "1";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const compact = await layout("07-compact");
+  await click("[data-zoom-out]");
+  const overview = await layout("08-overview");
+  assert.ok(
+    overview.columns > compact.columns &&
+      compact.columns > standard.columns &&
+      standard.columns > large.columns,
+  );
+  assert.ok(
+    overview.visible > standard.visible && standard.visible > large.visible,
+  );
   await click("#bulk-toggle-btn");
-  await click('[data-record-id="X-011"] .catalog-photo');
+  await click(`[data-record-id="${repairedId}"] .catalog-photo`);
+  assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
+  await click("[data-zoom-in]");
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
   await click("#bulk-toggle-btn");
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 0);
   assert.equal(readFileSync(join(vault, "album.json"), "utf8"), legacy);
   console.log(
-    "Duplicate preserved as X-011, original JSON intact, grid and selection verified",
+    "Duplicate preserved as",
+    repairedId,
+    "original JSON intact, grid and selection verified",
   );
   await close(page);
   // Supply the same PNG bytes through the normal file input change handler.
@@ -328,6 +396,11 @@ await withApp(9223, async (page, capture) => {
   await action(page, "saved");
   const card = page.locator('[data-record-id="' + importedId + '"]');
   await card.waitFor();
+  assert.equal(
+    await page.locator(".gallery-grid").getAttribute("data-zoom"),
+    "1",
+  );
+  console.log("Zoom retained across restart and in favorites");
   await page.waitForFunction(
     () => document.querySelector(".gallery-card img")?.naturalWidth > 0,
   );
