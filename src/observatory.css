@@ -15,13 +15,14 @@
   cursor: default;
 }
 .observatory h2 {
-  margin: 24px 0;
+  margin: 0;
 }
 .obs-stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  border-top: 2px solid;
-  padding: 20px 0;
+  background: var(--theme-field);
+  margin: 20px 0 26px;
+  padding: 20px;
 }
 .obs-stats div + div {
   border-left: var(--hair);
@@ -39,7 +40,7 @@
   display: block;
   font-size: 40px;
   letter-spacing: -1px;
-  font-weight: 450;
+  font-weight: 500;
   line-height: 1.35;
 }
 .obs-panels {
@@ -65,8 +66,9 @@
   font: 13px monospace;
 }
 .obs-panels h3 span {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 400;
+  color: var(--theme-muted);
 }
 .obs-strip {
   display: flex;
@@ -145,7 +147,7 @@
 .obs-chart span:last-child i,
 .obs-chart span:hover i,
 .obs-track:hover i b {
-  background: var(--theme-accent);
+  background: var(--theme-marker);
 }
 .obs-axis {
   margin-top: 10px;
@@ -156,7 +158,7 @@
   grid-template-columns: 25% 1fr 70px;
   align-items: center;
   text-align: right;
-  height: 29px;
+  min-height: 34px;
 }
 .obs-track span {
   overflow: hidden;
@@ -216,14 +218,6 @@
 }
 :is([data-layout="compact"], [data-layout="portrait"]) .obs-tones {
   column-gap: 9px;
-}
-[data-layout="portrait"] .system-nav [data-action="observatory"] {
-  font-size: 0;
-  gap: 0;
-}
-[data-layout="portrait"] .system-nav [data-action="observatory"]::before {
-  content: "◎";
-  font-size: 19px;
 }
 @media (max-width: 700px) {
   .obs-panels {

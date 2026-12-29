@@ -1,8 +1,9 @@
 import "./theme.css";
 const palette = {
-  ink: ["#080a08", "#e0e3dc"], muted: ["#77756d", "#a6b0b1"], line: ["#aaa59a", "#536166"],
-  paper: ["#eae5e1", "#11181b"], panel: ["#edebe4", "#202a2f"], field: ["#e7e3d9", "#2a363b"],
-  accent: ["#9b7247", "#c5a16b"],
+  ink: ["#222a25", "#edf0df"], muted: ["#626b60", "#b2bcae"],
+  line: ["#cccec0", "#536256"], paper: ["#f1f0e7", "#1b221e"],
+  panel: ["#f8f7ee", "#222923"], field: ["#e5e7da", "#313d34"],
+  accent: ["#805600", "#efc47b"], marker: ["#d5a348", "#e0b461"],
 } as const;
 let previous = -1;
 export let themeAmount = 0;

@@ -321,13 +321,22 @@ await withApp(9223, async (page, capture) => {
     await capture(name);
     return report;
   };
-  await click(".catalog-heading summary");
+  await click(".catalog-manage");
   assert.ok(
     await page
-      .locator(".catalog-heading [data-bili-action=export-backup]")
+      .locator("#pane-library [data-bili-action=export-backup]")
       .isVisible(),
   );
-  await click(".catalog-heading summary");
+  await capture("09-library");
+  const draft = page.locator("[data-col-input]").first();
+  await draft.fill("临时分类");
+  await click("#pref-analysis");
+  assert.ok(await page.locator("#ai-select-provider").isVisible());
+  await click("#pref-library");
+  assert.equal(await draft.inputValue(), "临时分类");
+  await action(page, "close-modal");
+  assert.ok(await page.locator(".gallery-grid").isVisible());
+  assert.equal(await page.locator(".gallery-card").count(), samples.length);
   const standard = await layout("04-catalog");
   assert.equal(standard.level, "2");
   await click("[data-zoom-in]");
@@ -352,6 +361,13 @@ await withApp(9223, async (page, capture) => {
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
   await click("[data-zoom-in]");
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
+  await click(".catalog-manage");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
+  assert.equal(
+    await page.locator(".gallery-grid").getAttribute("data-zoom"),
+    "1",
+  );
   await click("#bulk-toggle-btn");
   assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 0);
   assert.equal(readFileSync(join(vault, "album.json"), "utf8"), legacy);

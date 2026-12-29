@@ -3,8 +3,8 @@ import type { AudioPreferences } from "./audio";
 export function audioSettingsMarkup(prefs: AudioPreferences) {
   return `<div class="audio-settings">${(
     [
-      ["sound", "soundVolume", "INTERFACE SOUND", "操作与启动音效"],
-      ["music", "musicVolume", "BACKGROUND MUSIC", "观测室 · 背景音乐"],
+      ["sound", "soundVolume", "界面音效", "操作与启动音效"],
+      ["music", "musicVolume", "背景音乐", "观测室 · 背景音乐"],
     ] as const
   )
     .map(

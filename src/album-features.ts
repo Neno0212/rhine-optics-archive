@@ -665,29 +665,26 @@ export function renderBiliSettingsMarkup(account: BiliAccount): string {
     <div class="bili-settings-box" id="bili-settings-box">
       <div class="bili-auth-grid">
         <div class="bili-qr-frame" id="bili-qr-frame">
-          <span>${account.loggedIn ? "已授权<br/>B 站图床" : "点击右侧<br/>生成二维码"}</span>
+          <span>${account.loggedIn ? "已授权<br/>B 站图床" : "扫码登录"}</span>
         </div>
         <div>
-          <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">BILIBILI IMAGE HOST // B 站图床账号</div>
-          <div style="font-size:14px;margin:4px 0 6px;">${statusLine}</div>
-          <div id="bili-qr-status" style="font-size:12px;opacity:0.78;">凭证与相册索引独立保存在本机 Application Support 目录，卸载重装或升级新版本均会自动保留数据。</div>
+          <h3>B 站图床账号 <small>BILIBILI</small></h3>
+          <div class="account-state">${statusLine}</div>
+          <div id="bili-qr-status" role="status">登录凭证和相册索引分别保存在本机。未登录时，图片仅归档到本地。</div>
           <div class="bili-btn-row">
-            <button type="button" class="primary" data-bili-action="start-qr">${account.loggedIn ? "重新扫码切换账号" : "生成 B 站扫码二维码"}</button>
+            <button type="button" class="primary" data-bili-action="start-qr">${account.loggedIn ? "重新扫码切换账号" : "生成二维码"}</button>
             ${account.loggedIn ? '<button type="button" class="secondary" data-bili-action="logout">退出登录</button>' : ""}
-            <button type="button" class="secondary" data-bili-action="export-backup">导出相册备份</button>
-            <button type="button" class="secondary" data-bili-action="import-backup">导入备份</button>
-            ${desktop ? '<button type="button" class="secondary" data-bili-action="open-data-dir">打开本机数据目录</button>' : ""}
           </div>
         </div>
       </div>
 
       <details class="bili-cookie-details">
-        <summary>高级选项：手动填写 Cookie 或外部防盗链代理前缀</summary>
+        <summary>高级选项 · Cookie、压缩与外链代理</summary>
         <div class="bili-cookie-form">
           <input id="bili-input-sessdata" type="password" placeholder="SESSDATA（可选手动填入）" />
           <input id="bili-input-jct" type="text" placeholder="bili_jct（CSRF Token，可选手动填入）" />
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button type="button" class="primary" data-bili-action="save-cookie" style="padding:5px 12px;font-size:12px;background:#222a25;color:#f8f7ee;border:1px solid #222a25;cursor:pointer;">保存 Cookie</button>
+          <div class="bili-btn-row">
+            <button type="button" class="primary" data-bili-action="save-cookie">保存 Cookie</button>
             <label style="display:flex;align-items:center;gap:6px;margin-left:auto;cursor:pointer;">
               <input id="bili-opt-webp" type="checkbox" ${getConvertWebp() ? "checked" : ""} />
               <span>上传前自动转 WebP 压缩</span>
@@ -706,12 +703,8 @@ export function renderBiliSettingsMarkup(account: BiliAccount): string {
 export function renderColumnSettingsMarkup(): string {
   return `
     <div class="column-settings-box" id="column-settings-box">
-      <div class="column-settings-head">
-        <div>
-          <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">ALBUM CATEGORIES // 自定义相册分类</div>
-          <div style="font-size:12px;opacity:0.75;margin-top:3px;">可自由重命名 5 个相册列（例如：表情包、插画、旅行、参考图），已有图片会自动同步归属。</div>
-        </div>
-      </div>
+      <h3>相册分类 <small>ALBUMS</small></h3>
+      <p>修改分类名称后，已有图片会自动沿用新名称。</p>
       <div class="column-settings-grid">
         ${archiveColumns
           .map(
@@ -757,16 +750,11 @@ export function renderAiSettingsMarkup(
 
   return `
     <div class="ai-settings-box" id="ai-settings-box">
-      <div class="ai-settings-head">
-        <div>
-          <div style="font-size:11px;letter-spacing:0.08em;color:#805600;font-family:ui-monospace,monospace;">OPTICAL AI ENGINE // 视觉 AI · 防限流队列与备线兜底</div>
-          <div style="font-size:12px;opacity:0.78;margin-top:3px;">针对低 RPM 接口内置后台匀速队列、<code>429</code> 指数退避重试、多 Key 轮询与备用线路自动切换；Key 仅以 <code>0600</code> 权限保存在本机。</div>
-        </div>
-      </div>
-
+      <h3>视觉分析 <small>OPTICAL AI</small></h3>
+      <p>设置模型和每分钟请求数。遇到限流时会自动等待并重试，也可以设置备用线路。</p>
       <div class="ai-settings-grid">
         <label>
-          <span>服务商预设 / PROVIDER</span>
+          <span>服务商预设</span>
           <select id="ai-select-provider">
             ${(Object.keys(AI_PROVIDER_PRESETS) as AiProviderId[])
               .map(
@@ -777,21 +765,21 @@ export function renderAiSettingsMarkup(
           </select>
         </label>
         <label>
-          <span>接口地址 / BASE URL</span>
+          <span>接口地址</span>
           <input id="ai-input-base-url" type="text" value="${escapeHtml(cfg.baseUrl)}" placeholder="${escapeHtml(preset.baseUrl)}" />
         </label>
         <label>
-          <span>视觉模型 / VISION MODEL</span>
+          <span>视觉模型</span>
           <input id="ai-input-model" type="text" list="ai-model-datalist" value="${escapeHtml(cfg.model)}" placeholder="${escapeHtml(preset.defaultModel)}" />
           <datalist id="ai-model-datalist">${datalistOptions}</datalist>
         </label>
         <div class="ai-rate-pair">
           <label>
-            <span>限流速率 / RPM (0=不限)</span>
+            <span>每分钟请求数（0 不限）</span>
             <input id="ai-input-rpm" type="number" min="0" max="60" value="${cfg.rpmLimit}" />
           </label>
           <label>
-            <span>429 退避重试 / RETRIES</span>
+            <span>限流重试次数</span>
             <input id="ai-input-retries" type="number" min="0" max="5" value="${cfg.maxRetries}" />
           </label>
         </div>
@@ -804,7 +792,7 @@ export function renderAiSettingsMarkup(
       ${quickSelect ? `<div class="ai-model-quick">${quickSelect}</div>` : ""}
 
       <details class="ai-fallback-details" ${hasFallback ? "open" : ""}>
-        <summary>备用线路自动兜底（主接口撞限流 / 断连时无缝切换）${hasFallback ? " · 已配置" : ""}</summary>
+        <summary>备用线路 · 主接口限流或断开时自动切换${hasFallback ? " · 已配置" : ""}</summary>
         <div class="ai-fallback-body">
           <div class="ai-fallback-presets">
             <span>快捷填入：</span>
@@ -818,7 +806,7 @@ export function renderAiSettingsMarkup(
               <input id="ai-input-fallback-url" type="text" value="${escapeHtml(cfg.fallbackBaseUrl)}" placeholder="https://integrate.api.nvidia.com/v1 或 http://localhost:11434/v1" />
             </label>
             <label>
-              <span>备用视觉模型 / MODEL</span>
+              <span>备用视觉模型</span>
               <input id="ai-input-fallback-model" type="text" value="${escapeHtml(cfg.fallbackModel)}" placeholder="meta/llama-3.2-11b-vision-instruct 或 qwen2.5vl:7b" />
             </label>
             <label class="ai-span-full">

@@ -2,6 +2,7 @@ import { formatBytes, type PhotoRecord } from "./album-types";
 import { COLOR_TONES } from "./optical-analysis";
 import { escapeHtml as esc } from "./html";
 import "./observatory.css";
+import { pageHeading } from "./terminal-ui";
 
 export function observatoryMarkup(
   records: PhotoRecord[],
@@ -55,7 +56,7 @@ export function observatoryMarkup(
   const nfmt = (n: number) =>
     n.toLocaleString("en-US", { minimumIntegerDigits: 2 });
   const heading = (num: string, en: string, zh: string) =>
-    `<h3><i>${num}</i>${en}<span>${zh}</span></h3>`;
+    `<h3><i>${num}</i>${zh}<span>${en}</span></h3>`;
   const metrics = [
     ["影像档案", "SPECIMENS", nfmt(total)],
     ["影像总体积", "FILE SIZE", size],
@@ -67,8 +68,7 @@ export function observatoryMarkup(
     ],
   ];
   return `<div class="modal-backdrop"><section class="terminal-modal observatory" role="dialog" aria-modal="true" aria-label="光学观测台">
-  <div class="modal-top"><span>RHINE OPTICS / VISUAL TELEMETRY</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>
-  <h2>OPTICAL OBSERVATORY<small>光学观测台</small></h2>
+  ${pageHeading("observatory")}
   <div class="obs-stats">${metrics.map(([zh, en, value]) => `<div><span>${zh}　${en}</span><strong>${value}</strong></div>`).join("")}</div>
   <div class="obs-panels">
   <section>${heading("01", "SPECTRUM", "光谱分布")}
@@ -101,6 +101,6 @@ export function observatoryMarkup(
     <div class="obs-tags">${top.map(([tag, n]) => `<button data-obs-tag="${esc(tag)}"># ${esc(tag)}　${n}</button>`).join("") || "暂无内容标签"}</div>
     <div class="obs-nodes"><span>本机归档　<b>${nfmt(local)}</b></span><span>外链　<b>${nfmt(total - local)}</b></span><span>AI 待重试　<b>${nfmt(count((r) => r.aiStatus === "failed"))}</b></span></div>
   </section></div>
-  <div class="obs-footer"><span>${total ? "已排除内置样本 · 选择色系、轨道或标签查看图片" : "尚无私人档案 · 导入第一张图片后开始统计"}</span><button data-action="search">相册目录　↗</button></div>
+  <div class="obs-footer"><span>${total ? "已排除内置样本 · 选择色系、轨道或标签查看图片" : "尚无私人档案 · 导入第一张图片后开始统计"}</span><button data-action="search">查看相册 ↗</button></div>
   </section></div>`;
 }
