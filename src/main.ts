@@ -72,7 +72,8 @@ import { paintTheme, themeSettingsMarkup } from "./theme-ui";
 let playground: ArchivePlayground | undefined;
 import { WallpaperEffects } from "./wallpaper-effects";
 import { WallpaperBackground } from "./wallpaper-background";
-import { enableGamepad, isGamepadEvent, onInputDevice } from "./gamepad";
+import { enableGamepad, inputDevice, layoutOptions, onInputDevice, setLayout } from "./gamepad";
+import { focusPad, focusPanel, navigatePanel, paintHints, photoCursor, restorePhoto } from "./pad-navigation";
 let wallpaperEffects: WallpaperEffects | undefined;
 
 import "./album-ui.css";
@@ -145,6 +146,7 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
 import { logo, brandHeading } from "./brand";
 import { icon, pageHeading, bindPreferencePages, preferencePages, type SettingsPage } from "./terminal-ui";
 import "./terminal.css";
+import "./gamepad.css";
 
 $("#stage").innerHTML = `
   <div id="three-scene" class="three-scene"></div>
@@ -183,7 +185,7 @@ $("#stage").innerHTML = `
     <article id="detail-content" class="detail-content"></article>
   </section>
   <div class="powered">POWERED BY <b>RHINE OPTICS</b><i></i></div>
-  <footer class="system-footer"><span><i class="status-light"></i> <span id="footer-bili-status">LOCAL VAULT READY</span></span><span id="ai-queue-pill" class="ai-queue-pill" hidden></span><span>PRIVATE ALBUM <i>／</i> <span id="clock">00:00:00</span></span><button data-action="replay" title="重播莱茵开场动画">重播开场 ↗</button></footer>
+  <footer class="system-footer"><span><i class="status-light"></i> <span id="footer-bili-status">LOCAL VAULT READY</span></span><span id="ai-queue-pill" class="ai-queue-pill" hidden></span><span>PRIVATE ALBUM <i>／</i> <span id="clock">00:00:00</span></span><button data-action="replay" title="重播莱茵开场动画">重播开场 ↗</button><div data-pad-hint="archive"></div><div data-pad-hint="detail"></div></footer>
   <div id="pwa-update-notice" class="pwa-update-notice" role="status" hidden><span>新版本已就绪</span><button data-pwa-action="update">更新并重启 ↻</button></div>
   <div id="modal-root"></div><div id="toast" class="toast" role="status"></div>
   <div id="loading" class="loading"><div class="loading-mark">${logo}</div><span>INITIALIZING OPTICAL VAULT</span><i></i></div>
@@ -212,7 +214,12 @@ let modal: "observatory" | "search" | "saved" | "settings" | null = null,
   searchQuery = "",
   filter = "全部档案";
 let preferencePage: SettingsPage = "account";
-let settingsOrigin: { gallery: "search" | "saved"; scroll: number } | null = null;
+let settingsOrigin: {
+  gallery: "search" | "saved";
+  scroll: number;
+  cursor: ReturnType<typeof photoCursor>;
+} | null = null;
+let returnToGallery: (() => void) | undefined;
 let bulkMode = false;
 const bulkSelected = new Set<string>();
 let colorFilter: ColorTone | "all" = "all";
@@ -602,6 +609,7 @@ function setMode(next: Mode) {
     $("#hover-label").hidden = true;
   }
   if (next === "detail" && mode !== "detail") recordAccess();
+  if (next !== "detail") returnToGallery = undefined;
   mode = next;
   syncWallpaperBackground();
   audio.setScene(next);
@@ -765,6 +773,12 @@ function openFile() {
     setMode("detail");
     audio.play("open");
   });
+}
+function leaveDetail() {
+  const restore = returnToGallery;
+  setMode("archive");
+  audio.play("back");
+  restore?.();
 }
 function toggleSaved() {
   const id = records[selected].id;
@@ -931,7 +945,17 @@ function notify(message: string) {
   toastTimer = setTimeout(() => $("#toast").classList.remove("visible"), 2600);
 }
 
-function openModal(kind: NonNullable<typeof modal>) {
+function focusSearch() {
+  if (modal !== "saved" && modal !== "search") {
+    if (mode === "boot") setMode("archive");
+    openModal("search");
+  }
+  document.querySelector<HTMLInputElement>("#archive-search")?.focus({preventScroll:true});
+}
+
+function openModal(kind: NonNullable<typeof modal>, origin?: {
+  searchQuery: string; filter: string; colorFilter: typeof colorFilter; tagFilter: string; privateOnly: boolean;
+}) {
   if (!ready) return;
   if (!modal) {
     previousFocus = document.activeElement as HTMLElement;
@@ -945,17 +969,17 @@ function openModal(kind: NonNullable<typeof modal>) {
   }
   modalClosing = false;
   settingsOrigin = kind === "settings" && (modal === "search" || modal === "saved")
-    ? { gallery: modal, scroll: $("#search-results").scrollTop }
+    ? { gallery: modal, scroll: $("#search-results").scrollTop, cursor: photoCursor($("#search-results")) }
     : null;
   if (kind === "settings") preferencePage = settingsOrigin ? "library" : "account";
   if (modal === "settings") stopQrPolling();
   modal = kind;
   if (!settingsOrigin) {
-    searchQuery = "";
-    filter = "全部档案";
-    colorFilter = "all";
-    tagFilter = "";
-    privateOnly = false;
+    searchQuery = origin?.searchQuery ?? "";
+    filter = origin?.filter ?? "全部档案";
+    colorFilter = origin?.colorFilter ?? "all";
+    tagFilter = origin?.tagFilter ?? "";
+    privateOnly = origin?.privateOnly ?? false;
     bulkMode = false;
     bulkSelected.clear();
   }
@@ -966,13 +990,16 @@ function closeModal(afterClose?: () => void) {
   stopQrPolling();
   stopThumbnails();
   if (settingsOrigin && modal === "settings" && !afterClose && !modalClosing) {
-    const { gallery, scroll } = settingsOrigin;
+    const { gallery, scroll, cursor } = settingsOrigin;
     settingsOrigin = null;
     modal = gallery;
     audio.play("page-close");
     renderModal();
     $("#search-results").scrollTop = scroll;
-    $(".catalog-manage").focus({ preventScroll: true });
+    if (inputDevice() === "gamepad") {
+      if (cursor) restorePhoto($("#search-results"), cursor);
+      else focusPad($(".catalog-manage"));
+    } else $(".catalog-manage").focus({ preventScroll: true });
     return;
   }
   settingsOrigin = null;
@@ -1077,6 +1104,9 @@ function renderModal() {
   backdrop.hidden = true;
   modalTransition = new SurfaceTransition(backdrop, $(".terminal-modal"));
   modalTransition.show(!motionActive("surfaceTransitions"));
+  const panel = $(".terminal-modal");
+  panel.tabIndex = -1;
+  paintHints();
   if (isSettings) {
     bindPreferencePages($(".settings-modal"), id => { preferencePage = id; });
     updateQualitySummary();
@@ -1100,14 +1130,11 @@ function renderModal() {
     });
     tags.onchange = () => { tagFilter = tags.value; renderResults(); };
     renderResults();
-    requestAnimationFrame(() => {
-      if (backdrop.isConnected && !backdrop.contains(document.activeElement) && !modalClosing && !matchMedia("(pointer: coarse)").matches) $("#archive-search").focus();
-    });
-  } else
-    requestAnimationFrame(() => {
-      if (backdrop.isConnected && !modalClosing)
-        $('[data-action="close-modal"]').focus();
-    });
+  }
+  // Browsing enters the dialog, not its text field. Search shortcuts opt into typing.
+  if (inputDevice() === "gamepad") focusPanel(panel);
+  else if (isSettings || observing) $(".page-back").focus({ preventScroll: true });
+  else panel.focus({ preventScroll: true });
   $("#modal-root")
     .querySelector(".modal-backdrop")
     ?.addEventListener("click", (e) => {
@@ -1156,6 +1183,7 @@ function syncBulkBar() {
 function renderResults() {
   const results = getFilteredGalleryRecords();
   const grid = $("#search-results");
+  const cursor = photoCursor(grid);
   syncGalleryFilters(colorFilter,tagFilter);
   grid.innerHTML = results.length
     ? results.map(({r,i}) => galleryCard(r,i,saved.has(r.id),bulkSelected.has(r.id),bulkMode)).join("")
@@ -1163,6 +1191,7 @@ function renderResults() {
   $("#result-count").textContent =
     `${String(results.length).padStart(2, "0")} 张图像${privateOnly ? " · 仅私人档案" : ""}`;
   syncBulkBar();
+  if (cursor) restorePhoto(grid, cursor);
   void hydrateGalleryThumbnails(grid);
 }
 function updateQualitySummary() {
@@ -1200,6 +1229,7 @@ function settingsMarkup() {
       </div>`,
     analysis: `${aiResumeButtonMarkup(getAiQueueSnapshot())}${renderAiSettingsMarkup(getAiConfig(), cachedAiModels)}`,
     interface: `<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}${audioSettingsMarkup(prefs)}</div>
+      <label class="pad-layout"><span>手柄按键提示<small>连接手柄后按任意方向键启用</small></span><select id="pad-layout">${layoutOptions()}</select></label>
       <div class="settings-shortcuts"><span>键盘操作</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 查看详情 <kbd>U</kbd> 上传 <kbd>${shortcutModifier}V</kbd> 贴图 <kbd>/</kbd> 目录 <kbd>O</kbd> 观测台 <kbd>ESC</kbd> 返回</p></div>
       <div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">切换全屏 ↗</button>' : ""}<button data-action="restart">重播开场动画 ↻</button></div>`,
     graphics: `<div class="settings-list"><label><div><strong>性能优先</strong><span>降低三维画质和渲染分辨率，保留完整动效</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label></div>
@@ -1235,6 +1265,7 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "pad-layout") { setLayout(el.value); return; }
   if (el.id === "menu-bar-upload") {
     el.disabled = true;
     const enabled = el.checked;
@@ -1774,9 +1805,20 @@ document.addEventListener("click", async (e) => {
       return;
     }
     const index = Number(galleryCard.dataset.result);
+    const gallery = modal;
+    const scroll = $("#search-results").scrollTop;
+    const origin = {searchQuery, filter, colorFilter, tagFilter, privateOnly};
+    const cursor = photoCursor($("#search-results"),galleryCard);
     closeModal(() => {
       select(index);
       openFile();
+      if (gallery !== "search" && gallery !== "saved") return;
+      returnToGallery = () => {
+        openModal(gallery,origin);
+        const grid = $("#search-results");
+        grid.scrollTop = scroll;
+        if (cursor) restorePhoto(grid,cursor);
+      };
     });
     return;
   }
@@ -1952,12 +1994,9 @@ document.addEventListener("click", async (e) => {
     );
     audio.play("page-open");
   }
-  if (action === "back") {
-    setMode("archive");
-    audio.play("back");
-  }
+  if (action === "back") leaveDetail();
   if (action === "observatory" || action === "search" || action === "saved" || action === "settings") {
-    el.focus({ preventScroll: true });
+    if (inputDevice() !== "gamepad") el.focus({ preventScroll: true });
     openModal(action);
   }
   if (action === "close-modal") closeModal();
@@ -2109,10 +2148,10 @@ document.addEventListener("keydown", (e) => {
       return;
     }
     if (modal) closeModal();
-    else if (mode === "detail" || (mode === "boot" && ready)) {
-      const sound = mode === "detail" ? "back" : "ui-tick";
+    else if (mode === "detail") leaveDetail();
+    else if (mode === "boot" && ready) {
       setMode("archive");
-      audio.play(sound);
+      audio.play("ui-tick");
     }
     return;
   }
@@ -2130,7 +2169,7 @@ document.addEventListener("keydown", (e) => {
     );
     const first = visible[0],
       last = visible.at(-1);
-    if (e.shiftKey && document.activeElement === first) {
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === $(".terminal-modal"))) {
       e.preventDefault();
       last?.focus();
     } else if (!e.shiftKey && document.activeElement === last) {
@@ -2151,8 +2190,7 @@ document.addEventListener("keydown", (e) => {
     }
     if (k === "k" || (k === "f" && !typing)) {
       e.preventDefault();
-      if (mode === "boot") setMode("archive");
-      openModal("search");
+      focusSearch();
       return;
     }
     if (k === "o" && !modal) {
@@ -2165,6 +2203,11 @@ document.addEventListener("keydown", (e) => {
       closeModal();
       return;
     }
+  }
+  if (e.key === "/" && !typing && !mod && ready && (!modal || modal === "search" || modal === "saved")) {
+    e.preventDefault();
+    focusSearch();
+    return;
   }
   if (typing || modal || !ready) return;
   if (
@@ -2185,11 +2228,6 @@ document.addEventListener("keydown", (e) => {
     openModal("observatory");
     return;
   }
-  if (e.key === "/") {
-    e.preventDefault();
-    if (mode === "boot") setMode("archive");
-    openModal("search");
-  }
   if (e.key === "," && !mod && !e.altKey) {
     e.preventDefault();
     if (mode === "boot") setMode("archive");
@@ -2198,10 +2236,6 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "u" || e.key === "U") && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     $<HTMLInputElement>("#album-file-input").click();
-  }
-  if (e.key === "Home" && isGamepadEvent(e) && mode === "archive" && !modal) {
-    e.preventDefault();
-    openModal("saved");
   }
   if (e.key === "ArrowLeft" && mode !== "boot") {
     e.preventDefault();
@@ -2808,14 +2842,39 @@ if (isWallpaper) {
   });
 }
 void start();
-enableGamepad();
-const ARCHIVE_HINT: Record<"keyboard" | "gamepad", string> = {
-  keyboard: `<kbd>←</kbd> <kbd>→</kbd> 切相册 <span>／</span> <kbd>↑</kbd> <kbd>↓</kbd> 切照片 <span>／</span> <kbd>ENTER</kbd> 查看详情`,
-  gamepad: `<kbd>LS</kbd> <kbd>DP</kbd> 切换列 / 前后档案 <span>／</span> <kbd>A</kbd> 读取`,
-};
-onInputDevice((device) => {
-  const hint = document.querySelector(".archive-hint");
-  if (hint) hint.innerHTML = ARCHIVE_HINT[device];
+onInputDevice(paintHints);
+enableGamepad(key => {
+  if (!started) {
+    if (key === "accept") document.querySelector<HTMLElement>(".error-state button")?.click();
+    return;
+  }
+  if (!ready || modalClosing) return;
+  if (viewer?.isOpen) return viewer.gamepad(key);
+  if (modal) return navigatePanel($(".terminal-modal"),key);
+  if (playground?.active) {
+    if (key === "back") playground.stop();
+    return;
+  }
+  if (mode === "boot") {
+    if (key === "accept" || key === "back" || key === "menu") $("#skip").click();
+    return;
+  }
+  if (key === "menu") return openModal("settings");
+  if (key === "view") return openModal("observatory");
+  if (mode === "detail") {
+    if (key === "back") return leaveDetail();
+    if (key === "north") return toggleSaved();
+    if (key === "west") return $(".viewer-open").click();
+    if (key === "accept" && document.activeElement === $("#detail-content")) return $(".viewer-open").click();
+    return navigatePanel($("#detail-ui"), key);
+  }
+  if (key === "west") openModal("search");
+  if (key === "north") openModal("saved");
+  if (key === "accept") openFile();
+  if (key === "left" || key === "prev") stepColumn(-1);
+  if (key === "right" || key === "next") stepColumn(1);
+  if (key === "up" || key === "out") stepFile(-1);
+  if (key === "down" || key === "in") stepFile(1);
 });
 // Deterministic review controls: the running application, never a video surrogate.
 Object.assign(window, {

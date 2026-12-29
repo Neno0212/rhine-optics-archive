@@ -12,7 +12,9 @@ import {
   resizeQuality,
 } from "./quality-renderer";
 import { fullMotion, type MotionPreferences } from "./motion-preferences";
-import { inputDevice, onInputDevice } from "./gamepad";
+import { inputDevice, onInputDevice, padFamily } from "./gamepad";
+import { glyphsFor, hint } from "./pad-glyphs";
+import type { PadKey } from "./pad-input";
 
 const PARTS = [
   { id: "fasteners", label: "紧固件", en: "FASTENERS", depth: 2.75 },
@@ -515,20 +517,48 @@ export class ModelViewer {
       return;
     }
     if (!this.source || this.loading) return;
-    if (event.key === "Home") {
-      event.preventDefault();
-      this.resetView();
-      this.onSound("tick");
+    if (this.moveCamera(event.key)) event.preventDefault();
+  }
+
+  gamepad(key: PadKey) {
+    if (this.closing) return;
+    if (key === "back") return this.close();
+    if (key === "accept" && !this.source && !this.loading) {
+      this.root.querySelector<HTMLElement>('[data-viewer="retry"]')?.click();
       return;
     }
-    if (["+", "=", "-"].includes(event.key)) {
-      event.preventDefault();
+    if (!this.source || this.loading) return;
+    const action = key === "accept" ? (this.targetSpread ? "assemble" : "explode")
+      : key === "west" ? (this.targetClarity ? "frosted" : "clear")
+      : key === "north" ? "reset" : null;
+    if (action) {
+      this.root.querySelector<HTMLElement>('[data-viewer="'+action+'"]')?.click();
+      return;
+    }
+    if (key.startsWith("orbit")) {
+      this.interruptReset();
+      if (key === "orbitLeft" || key === "orbitRight") this.controls.rotateLeft(key === "orbitLeft" ? .075 : -.075);
+      else this.controls.rotateUp(key === "orbitUp" ? -.055 : .055);
+      this.controls.update();
+      return;
+    }
+    const keys: Partial<Record<PadKey,string>> = {left:"ArrowLeft",right:"ArrowRight",up:"ArrowUp",down:"ArrowDown",in:"+",out:"-"};
+    if (keys[key]) this.moveCamera(keys[key]);
+  }
+
+  private moveCamera(key: string) {
+    if (key === "Home") {
+      this.resetView();
+      this.onSound("tick");
+      return true;
+    }
+    if (["+", "=", "-"].includes(key)) {
       this.interruptReset();
       const distance = this.controlCamera.position.distanceTo(
         this.controls.target,
       );
       const next = THREE.MathUtils.clamp(
-        distance * (event.key === "-" ? 1.12 : 1 / 1.12),
+        distance * (key === "-" ? 1.12 : 1 / 1.12),
         5,
         28,
       );
@@ -537,12 +567,11 @@ export class ModelViewer {
         .multiplyScalar(next / distance)
         .add(this.controls.target);
       this.controls.update();
-      return;
+      return true;
     }
     if (
-      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)
     ) {
-      event.preventDefault();
       this.interruptReset();
       const right = new THREE.Vector3().setFromMatrixColumn(
         this.camera.matrix,
@@ -552,10 +581,10 @@ export class ModelViewer {
       const delta = new THREE.Vector3();
       const step =
         this.controlCamera.position.distanceTo(this.controls.target) * 0.025;
-      if (event.key === "ArrowLeft") delta.addScaledVector(right, -step);
-      if (event.key === "ArrowRight") delta.addScaledVector(right, step);
-      if (event.key === "ArrowUp") delta.addScaledVector(up, step);
-      if (event.key === "ArrowDown") delta.addScaledVector(up, -step);
+      if (key === "ArrowLeft") delta.addScaledVector(right, -step);
+      if (key === "ArrowRight") delta.addScaledVector(right, step);
+      if (key === "ArrowUp") delta.addScaledVector(up, step);
+      if (key === "ArrowDown") delta.addScaledVector(up, -step);
       // Clamp the requested focus before moving the camera by the same amount.
       // This preserves orbit radius at the panning limit.
       const previous = this.controls.target.clone();
@@ -565,7 +594,9 @@ export class ModelViewer {
         this.controls.target.clone().sub(previous),
       );
       this.controls.update();
+      return true;
     }
+    return false;
   }
 
   setQuality(quality: RenderQuality) {
@@ -599,12 +630,18 @@ export class ModelViewer {
   private updateHelp() {
     const touch = matchMedia("(pointer: coarse)").matches;
     const help = this.root.querySelector(".viewer-help")!;
-    help.innerHTML =
-      inputDevice() === "gamepad"
-        ? "<span>LS · DP 平移</span><span>Y 复位视角</span><span>LB · RB 选择操作 / A 确认 / B 返回</span>"
-        : touch
-          ? "<span>单指旋转</span><span>双指缩放 / 平移</span>"
-          : "<span>拖动旋转</span><span>↑ ↓ ← → 平移</span><span>滚轮缩放</span>";
+    const back = this.root.querySelector(".viewer-back kbd")!;
+    if (inputDevice() === "gamepad") {
+      const p = glyphsFor(padFamily());
+      back.innerHTML = p.back;
+      help.innerHTML = hint(p.left,"平移") + hint(p.right,"旋转") + hint(p.out+p.in,"缩放")
+        + hint(p.accept,"拆装") + hint(p.west,"玻璃") + hint(p.north,"复位");
+    } else {
+      back.textContent = "ESC";
+      help.innerHTML = touch
+        ? "<span>单指旋转</span><span>双指缩放 / 平移</span>"
+        : "<span>拖动旋转</span><span>↑ ↓ ← → 平移</span><span>滚轮缩放</span>";
+    }
   }
 
   update(time: number) {

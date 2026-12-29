@@ -261,6 +261,11 @@ await withApp(9223, async (page, capture) => {
     blue,
   );
   console.log("Blue filter matched", blue);
+  await page.waitForFunction(() => document.activeElement.matches(".gallery-modal"));
+  await page.keyboard.press("/");
+  assert.ok(await page.locator("#archive-search").evaluate(el => el === document.activeElement));
+  assert.equal(await page.locator(".gallery-card").count(), blue.length);
+  await page.locator(".gallery-modal").focus();
   await page.waitForFunction(() =>
     [...document.querySelectorAll(".gallery-card img")].every(
       (i) => i.naturalWidth > 0,

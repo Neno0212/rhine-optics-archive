@@ -25,10 +25,12 @@ const headings = {
 };
 export function pageHeading(page: keyof typeof headings, actions = "") {
   const [code, title, subtitle] = headings[page];
+  const headerHints = page === "settings" || page === "observatory";
   return `<header class="page-heading">
     <div class="page-title"><div>${code}</div><h2>${title}<small>${subtitle}</small></h2></div>
     ${actions}
-    <button class="page-back" data-action="close-modal" aria-label="返回" title="返回 (Esc)">${icon("back")}返回</button>
+    ${headerHints ? '<div data-pad-hint="' + page + '"></div>' : ""}
+    <button class="page-back" data-action="close-modal" aria-label="返回" title="返回 (Esc)">${headerHints ? '<span data-pad-slot="back"></span>' : ""}${icon("back")}返回</button>
   </header>`;
 }
 
@@ -47,7 +49,9 @@ export function preferencePages(
   body: Record<SettingsPage, string>,
 ) {
   return `<nav class="preference-tabs" role="tablist" aria-label="设置分类">
+    <span data-pad-slot="prev" aria-hidden="true"></span>
     ${pages.map((id) => `<button id="pref-${id}" role="tab" aria-selected="${active === id}" tabindex="${active === id ? 0 : -1}" aria-controls="pane-${id}" aria-label="${sections[id][0]}"><span>${sections[id][0]}</span><span>${sections[id][1]}</span></button>`).join("")}
+    <span data-pad-slot="next" aria-hidden="true"></span>
   </nav>
   ${pages.map((id) => `<section class="preference-page" id="pane-${id}" role="tabpanel" aria-labelledby="pref-${id}" ${active === id ? "" : "hidden"}>${body[id]}</section>`).join("")}`;
 }
