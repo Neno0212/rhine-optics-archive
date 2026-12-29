@@ -1,7 +1,7 @@
-// Run only against the installed preview on a fresh, disposable Windows runner.
+// Run only against the isolated UI test build on a fresh, disposable Windows runner.
 // The WebView2 debugging endpoint is enabled for these child processes only.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,7 +14,7 @@ assert.equal(process.platform, "win32");
 assert.equal(GITHUB_ACTIONS, "true");
 assert.equal(RHINE_TEST_RUNNER, "github-hosted");
 assert.ok(RHINE_TEST_EXE && existsSync(RHINE_TEST_EXE));
-const vault = join(APPDATA, "com.rhineoptics.archive");
+const vault = join(APPDATA, "com.rhineoptics.ci");
 assert.ok(!existsSync(vault), "Expected a fresh application profile");
 mkdirSync(vault);
 mkdirSync("windows-ui", { recursive: true });
@@ -44,29 +44,40 @@ async function capture(page, name) {
 }
 
 async function withApp(port, test) {
+  const profile = join(process.env.RUNNER_TEMP, "Rhine-WebView2");
   const child = spawn(RHINE_TEST_EXE, [], {
     env: {
       ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        "--remote-debugging-port=" +
-        port +
-        " --disable-background-timer-throttling --disable-renderer-backgrounding",
+      WEBVIEW2_USER_DATA_FOLDER: profile,
     },
   });
   let browser, page;
   try {
-    const endpoint = "http://127.0.0.1:" + port;
-    for (let i = 0; i < 60; i++) {
+    const hosts = ["127.0.0.1", "[::1]"];
+    let endpoint;
+    for (let i = 0; i < 60 && !endpoint; i++) {
       assert.equal(child.exitCode, null, "Desktop app exited during startup");
-      if (
-        await fetch(endpoint + "/json/version").then(
-          (r) => r.ok,
-          () => false,
-        )
-      )
-        break;
-      await delay(500);
+      for (const host of hosts) {
+        const url = "http://" + host + ":" + port;
+        if (
+          await fetch(url + "/json/version").then(
+            (r) => r.ok,
+            () => false,
+          )
+        ) {
+          endpoint = url;
+          break;
+        }
+      }
+      if (!endpoint) await delay(500);
     }
+    console.log(
+      "WebView2 profile created:",
+      existsSync(profile),
+      "database:",
+      existsSync(join(vault, "archive.sqlite")),
+    );
+    assert.ok(endpoint, "WebView2 test endpoint unavailable");
     browser = await chromium.connectOverCDP(endpoint, { timeout: 15000 });
     const context = browser.contexts()[0];
     page = context.pages()[0] ?? (await context.waitForEvent("page"));
@@ -114,6 +125,17 @@ async function withApp(port, test) {
     assert.ok(stats.webgl && stats.loaded && stats.triangles > 0);
     await test(page);
   } catch (error) {
+    spawnSync(
+      "pwsh",
+      [
+        "-NoProfile",
+        "-File",
+        "scripts/windows-window.ps1",
+        String(child.pid),
+        resolve("windows-ui/window-" + port + ".png"),
+      ],
+      { stdio: "inherit", timeout: 20000 },
+    );
     if (page)
       await page
         .screenshot({
@@ -124,7 +146,10 @@ async function withApp(port, test) {
     throw error;
   } finally {
     await browser?.close().catch(() => {});
-    if (child.exitCode === null) child.kill();
+    if (child.exitCode === null) {
+      child.kill();
+      await new Promise((resolve) => child.once("exit", resolve));
+    }
   }
 }
 const action = (page, name) =>
@@ -182,7 +207,7 @@ await withApp(9223, async (page) => {
   console.log("Imported and favorited", importedId);
 });
 await delay(2000);
-await withApp(9224, async (page) => {
+await withApp(9223, async (page) => {
   await action(page, "saved");
   const card = page.locator('[data-record-id="' + importedId + '"]');
   await card.waitFor();

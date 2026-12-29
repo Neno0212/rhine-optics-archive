@@ -29,12 +29,18 @@ jobs:
         run: npm run tauri build -- --bundles nsis
       - name: Test the vault on Windows
         run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol --lib
-      - name: Check window startup and SQLite initialization
+      - name: Install preview on a clean Windows runner
         shell: pwsh
         run: |
-          $exe = Resolve-Path 'src-tauri/target/release/rhine-optics-archive.exe'
+          $installer = Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'RhinePreview'
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList "/S","/D=$dir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed ($($setup.ExitCode))" }
+          $exe = Join-Path $dir 'rhine-optics-archive.exe'
+          if (!(Test-Path $exe)) { throw "Executable not installed in $dir" }
+          Get-FileHash -Algorithm SHA256 $installer.FullName | Format-List
           $db = Join-Path $env:APPDATA 'com.rhineoptics.archive/archive.sqlite'
-          $app = Start-Process -FilePath $exe.Path -PassThru
+          $app = Start-Process -FilePath $exe -PassThru
           try {
             $deadline = (Get-Date).AddSeconds(90)
             do {
@@ -44,6 +50,10 @@ jobs:
               if ($app.MainWindowHandle -ne 0 -and $app.Responding -and (Test-Path $db)) {
                 if ((Get-Item $db).Length -gt 0) {
                   Write-Host "Window ready: $($app.MainWindowTitle), SQLite initialized."
+                  New-Item -ItemType Directory -Force windows-ui | Out-Null
+                  Start-Sleep -Seconds 8
+                  try { ./scripts/windows-window.ps1 -AppId $app.Id -OutputFile "$pwd/windows-ui/00-installed.png" }
+                  catch { Write-Warning "Window screenshot unavailable: $_" }
                   break
                 }
               }
@@ -52,41 +62,26 @@ jobs:
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
-          Get-FileHash -Algorithm SHA256 'src-tauri/target/release/bundle/nsis/*.exe' | Format-List
       - uses: actions/upload-artifact@v4
         with:
           name: Rhine-Optics-Archive-Windows-Preview
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
-  installed-app:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - uses: actions/download-artifact@v4
-        with:
-          name: Rhine-Optics-Archive-Windows-Preview
-          path: installer
-      - name: Install preview on a clean Windows runner
+      # Keep the inspector out of the shipped installer. Build a second,
+      # non-bundled executable with the same frontend and an isolated app ID.
+      - name: Build isolated WebView2 test executable
         shell: pwsh
         run: |
-          $installer = Get-ChildItem 'installer/*-setup.exe' | Select-Object -First 1
-          $dir = Join-Path $env:RUNNER_TEMP 'RhinePreview'
-          $setup = Start-Process -FilePath $installer.FullName -ArgumentList "/S","/D=$dir" -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "Installer failed ($($setup.ExitCode))" }
-          $exe = Join-Path $dir 'rhine-optics-archive.exe'
-          if (!(Test-Path $exe)) { throw "Executable not installed in $dir" }
-          "RHINE_TEST_EXE=$exe" >> $env:GITHUB_ENV
+          $config = Get-Content src-tauri/tauri.windows.conf.json -Raw | ConvertFrom-Json -AsHashtable
+          $config['identifier'] = 'com.rhineoptics.ci'
+          $config.app.windows[0]['additionalBrowserArgs'] = '--remote-debugging-port=9223 --disable-background-timer-throttling --disable-renderer-backgrounding --use-angle=swiftshader'
+          $config | ConvertTo-Json -Depth 8 | Set-Content "$env:RUNNER_TEMP/ui.json"
+          npm run tauri build -- --no-bundle --config "$env:RUNNER_TEMP/ui.json" --features tauri/devtools
+          "RHINE_TEST_EXE=$pwd/src-tauri/target/release/rhine-optics-archive.exe" >> $env:GITHUB_ENV
       - name: Install WebView2 test client only
         run: npm install --prefix scripts --ignore-scripts --no-save --package-lock=false --no-audit --no-fund playwright-core@1.56.1
-      - name: Exercise the installed app and verify persistence across launches
+      - name: Exercise WebView2 and verify persistence across launches
         env:
           RHINE_TEST_RUNNER: ${{ runner.environment }}
         run: node --experimental-strip-types scripts/windows-ui.mjs
