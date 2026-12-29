@@ -1,3 +1,4 @@
+import { repairDuplicateIds, type IdRepair } from "./archive-ids";
 import type {
   AiAnalysisResult,
   AiConfig,
@@ -53,15 +54,16 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function loadPersistedAlbum(): Promise<PhotoRecord[] | null> {
+export async function loadPersistedAlbum(onRepair: (repairs: IdRepair[]) => void): Promise<PhotoRecord[] | null> {
   if (isTauriDesktop()) {
-    const records = await tauriInvoke<PhotoRecord[]>("album_load");
+    const {records, repairs} = await tauriInvoke<{records: PhotoRecord[]; repairs: IdRepair[]}>("album_load");
+    onRepair(repairs);
     persisted = snapshot(records);
     return records.length ? records : null;
   }
   try {
     const db = await openDb();
-    return await new Promise<PhotoRecord[] | null>((resolve) => {
+    const rows = await new Promise<PhotoRecord[] | null>((resolve) => {
       const tx = db.transaction(STORE_NAME, "readonly");
       const req = tx.objectStore(STORE_NAME).get(ALBUM_KEY);
       req.onsuccess = () => {
@@ -70,6 +72,14 @@ export async function loadPersistedAlbum(): Promise<PhotoRecord[] | null> {
       };
       req.onerror = () => resolve(null);
     });
+    if (rows) {
+      const repairs = repairDuplicateIds(rows);
+      if (repairs.length) {
+        await savePersistedAlbum(rows);
+        onRepair(repairs);
+      }
+    }
+    return rows;
   } catch {
     return null;
   }

@@ -26,6 +26,8 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Check ID repair and favorites
+        run: node --experimental-strip-types --test scripts/archive-ids.test.mjs
       - name: Build Windows app and NSIS installer
         run: npm run tauri build -- --bundles nsis
       - name: Test the vault on Windows

@@ -1,3 +1,29 @@
+import { labelMarkSvg } from "./brand";
+import { isWindows } from "./shortcuts";
+
+// Use the same double loop as the archive label. AppKit tints the alpha mask.
+async function menuMark() {
+  const img = new Image();
+  img.src =
+    "data:image/svg+xml;charset=utf-8," +
+    encodeURIComponent(
+      labelMarkSvg.replace("<svg ", '<svg width="310" height="145" '),
+    );
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = 48;
+  canvas.height = 36;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(img, 0, 7, 48, 22);
+  return Array.from(ctx.getImageData(0, 0, 48, 36).data);
+}
+
+export async function setTrayEnabled(linked: boolean, enabled: boolean) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const mark = enabled && !isWindows ? await menuMark() : null;
+  await invoke("tray_ready", { linked, enabled, mark });
+}
+
 interface Incoming {
   name: string;
   mime: string;
@@ -11,10 +37,10 @@ export async function trayStatus(message: string) {
 
 export async function installTray(
   linked: boolean,
+  enabled: boolean,
   ingest: (files: File[]) => Promise<void>,
 ) {
   const { listen } = await import("@tauri-apps/api/event");
-  const { invoke } = await import("@tauri-apps/api/core");
   await listen<Incoming[]>(
     "rhine-import",
     async ({ payload }) => {
@@ -30,5 +56,5 @@ export async function installTray(
     },
     { target: "main" },
   );
-  await invoke("tray_ready", { linked });
+  await setTrayEnabled(linked, enabled);
 }

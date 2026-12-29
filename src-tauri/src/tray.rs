@@ -9,7 +9,18 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-pub struct Tray(MenuItem<Wry>);
+use std::sync::atomic::{AtomicBool, Ordering};
+
+struct Tray {
+    status: MenuItem<Wry>,
+    hotkey: CheckMenuItem<Wry>,
+    visible: AtomicBool,
+}
+
+pub fn visible(app: &AppHandle) -> bool {
+    app.try_state::<Tray>()
+        .is_some_and(|s| s.visible.load(Ordering::Acquire))
+}
 
 #[derive(Clone, Serialize)]
 struct Incoming {
@@ -21,7 +32,7 @@ struct Incoming {
 fn status(app: &AppHandle, message: &str) {
     if let Some(tray) = app.try_state::<Tray>() {
         let _ = tray
-            .0
+            .status
             .set_text(message.chars().take(64).collect::<String>());
     }
 }
@@ -118,32 +129,35 @@ pub fn show(app: &AppHandle) {
     }
 }
 
-// A template optical reticle inherits the system menu bar tint.
-#[cfg(target_os = "macos")]
-fn lens() -> tauri::image::Image<'static> {
-    let mut rgba = vec![0; 36 * 36 * 4];
-    for y in 0..36 {
-        for x in 0..36 {
-            let dx = x as f32 - 17.5;
-            let dy = y as f32 - 17.5;
-            let r = dx.hypot(dy);
-            if (r - 13.).abs() < 1.45 || r < 4.8 || (r > 9. && dx.abs().min(dy.abs()) < 1.2) {
-                rgba[(y * 36 + x) * 4 + 3] = 255;
-            }
-        }
-    }
-    tauri::image::Image::new_owned(rgba, 36, 36)
-}
-
 #[tauri::command]
-pub async fn tray_ready(app: AppHandle, linked: bool) -> Result<(), String> {
-    if app.try_state::<Tray>().is_some() {
+pub async fn tray_ready(
+    app: AppHandle,
+    linked: bool,
+    enabled: bool,
+    mark: Option<Vec<u8>>,
+) -> Result<(), String> {
+    if let Some(state) = app.try_state::<Tray>() {
+        let tray = app.tray_by_id("archive").ok_or("托盘不可用")?;
+        if !enabled && state.hotkey.is_checked().map_err(|e| e.to_string())? {
+            app.global_shortcut()
+                .unregister("Super+Shift+KeyU")
+                .map_err(|e| e.to_string())?;
+            state.hotkey.set_checked(false).map_err(|e| e.to_string())?;
+        }
+        tray.set_visible(enabled).map_err(|e| e.to_string())?;
+        state.visible.store(enabled, Ordering::Release);
         return Ok(());
     }
-    install(&app, linked).map_err(|e| e.to_string())
+    if !enabled {
+        return Ok(());
+    }
+    if cfg!(target_os = "macos") && mark.as_ref().map(Vec::len) != Some(48 * 36 * 4) {
+        return Err("无效的菜单栏图标".to_string());
+    }
+    install(&app, linked, mark).map_err(|e| e.to_string())
 }
 
-fn install(app: &AppHandle, linked: bool) -> tauri::Result<()> {
+fn install(app: &AppHandle, linked: bool, _mark: Option<Vec<u8>>) -> tauri::Result<()> {
     let line = MenuItem::new(
         app,
         if linked {
@@ -180,9 +194,10 @@ fn install(app: &AppHandle, linked: bool) -> tauri::Result<()> {
         .menu(&menu)
         .tooltip("Rhine Optics Archive");
     #[cfg(target_os = "macos")]
-    let builder = builder.icon_templated(lens());
+    let builder = builder.icon_templated(tauri::image::Image::new_owned(_mark.unwrap(), 48, 36));
     #[cfg(not(target_os = "macos"))]
     let builder = builder.icon(app.default_window_icon().unwrap().clone());
+    let toggle = hotkey.clone();
     builder
         .on_menu_event(move |app, e| match e.id.as_ref() {
             "open" => show(app),
@@ -213,6 +228,10 @@ fn install(app: &AppHandle, linked: bool) -> tauri::Result<()> {
             _ => (),
         })
         .build(app)?;
-    app.manage(Tray(line));
+    app.manage(Tray {
+        status: line,
+        hotkey: toggle,
+        visible: AtomicBool::new(true),
+    });
     Ok(())
 }

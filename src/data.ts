@@ -1,3 +1,4 @@
+import { idAllocator } from "./archive-ids";
 import { ALBUM_COLUMNS, type PhotoRecord } from "./album-types";
 import { DEMO_RECORDS } from "./demo-artworks";
 
@@ -84,12 +85,7 @@ export function fileAtSlot(slot: number) {
 }
 
 export function nextPhotoId(): string {
-  let maxNum = 0;
-  for (const r of records) {
-    const m = /(\d+)$/.exec(r.id);
-    if (m) maxNum = Math.max(maxNum, Number(m[1]));
-  }
-  return `X-${String(maxNum + 1).padStart(3, "0")}`;
+  return idAllocator(records)();
 }
 
 export function replaceAllRecords(next: PhotoRecord[]) {

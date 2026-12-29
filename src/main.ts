@@ -1,3 +1,4 @@
+import { carryFavorites, type IdRepair } from "./archive-ids";
 import { version as appVersion } from "../package.json";
 import { isWindows, pasteShortcut, shortcutModifier } from "./shortcuts";
 import { createRollingClock } from "./rolling-clock";
@@ -75,7 +76,7 @@ let wallpaperEffects: WallpaperEffects | undefined;
 
 import "./album-ui.css";
 import { observatoryMarkup } from "./observatory";
-import { installTray, trayStatus } from "./tray";
+import { installTray, setTrayEnabled, trayStatus } from "./tray";
 import { stopThumbnails } from "./album-features";
 import { confirmArchiveChange, resolveRenderableImageUrl } from "./album-bridge";
 import {
@@ -89,7 +90,7 @@ import {
   type BiliAccount,
   type ColorTone,
 } from "./album-types";
-import { COLOR_TONES } from "./optical-analysis";
+import { galleryMarkup, galleryCard, syncGalleryFilters } from "./gallery";
 import {
   AI_PROVIDER_PRESETS,
   analyzeExistingRecord,
@@ -259,6 +260,16 @@ function readLocal<T>(key: string, fallback: T): T {
   }
 }
 const saved = new Set<string>(readLocal<string[]>("rhine-saved", []));
+function applyIdRepairs(repairs: IdRepair[]) {
+  if (!repairs.length) return;
+  carryFavorites(saved, repairs);
+  $("#saved-count").textContent = String(saved.size).padStart(2, "0");
+  try {
+    localStorage.setItem("rhine-saved", JSON.stringify([...saved]));
+  } catch {
+    notify("收藏状态暂时无法保存，请检查本机剩余空间");
+  }
+}
 const storedPrefs = readLocal<
   Partial<{
     sound: boolean;
@@ -269,6 +280,7 @@ const storedPrefs = readLocal<
     quality: boolean;
     rendering: RenderQuality;
     superPerformance: boolean;
+    menuBar: boolean;
     colorTheme: "light" | "dark";
     motion: StoredMotion;
     motionPreset: MotionPreset;
@@ -291,6 +303,7 @@ const prefs = {
   motionPreset: initialMotionPreset,
   quality: storedPrefs.quality ?? true,
   superPerformance: storedPrefs.superPerformance ?? false,
+  menuBar: storedPrefs.menuBar ?? false,
   rendering: normalizeQuality(
     storedPrefs.rendering,
     storedPrefs.quality !== false,
@@ -1027,47 +1040,39 @@ function renderModal() {
   const observing = modal === "observatory";
   const isSettings = modal === "settings";
   const isSaved = modal === "saved";
-  const qSnap = getAiQueueSnapshot();
-  const heroCards = isSettings
-    ? ""
-    : `<div class="gallery-hero-row">
-        <div class="gallery-upload-card" data-action="upload">
-          <div>
-            <div class="eyebrow">QUICK INGESTION / 快速上传归档</div>
-            <strong>拖入图片、按 ${pasteShortcut} 贴图，或点击上传</strong>
-            <p>支持 PNG / JPG / WebP / GIF · 自动存入本机私密索引</p>
-            <div class="gallery-upload-actions">
-              <button type="button" class="solid" data-action="upload">+ 选择本地图像</button>
-              <button type="button" class="ghost" data-bili-action="export-backup">导出备份 JSON</button>
-            </div>
-          </div>
-        </div>
-        <div class="gallery-account-card">
-          <div>
-            <div class="eyebrow">BILIBILI IMAGE HOST / B 站图床节点</div>
-            <strong>${biliAccount.loggedIn ? `已登录 · ${escapeHtml(biliAccount.uname || "B站账号")}` : "尚未登录 B 站账号"}</strong>
-            <p>${biliAccount.loggedIn ? "上传图像将直传 B 站并自动生成防盗链直链" : "扫码登录后即可直传 B 站图床，各自独立安全"}</p>
-          </div>
-          <div class="gallery-account-actions">
-            <button type="button" class="amber-btn" data-action="settings">${biliAccount.loggedIn ? "管理 B 站账号" : "前往扫码登录"}</button>
-            <button type="button" class="dark-outline-btn" data-bili-action="import-backup">导入备份 ↗</button>
-          </div>
-        </div>
-      </div>`;
-
-  const colorBar = `<div class="gallery-color-bar"><div class="color-filter-group">${COLOR_TONES.map((t) => `<button type="button" class="color-filter-btn ${colorFilter === t.id ? "active" : ""}" data-color-filter="${t.id}" title="按色系筛选：${escapeHtml(t.label)}"><i class="color-filter-dot" style="background:${t.swatch}"></i><span>${escapeHtml(t.label)}</span></button>`).join("")}</div><span id="active-tag-pill-slot">${tagFilter ? `<button type="button" class="active-tag-pill" data-clear-tag-filter title="清除标签筛选">#${escapeHtml(tagFilter)} ×</button>` : ""}</span></div>`;
-
-  $("#modal-root").innerHTML = observing ? observatoryMarkup(records, archiveColumns, saved) :
-    `<div class="modal-backdrop"><section class="terminal-modal ${isSettings ? "settings-modal" : "gallery-modal"}" role="dialog" aria-modal="true" aria-label="${isSettings ? "账号与系统设置" : isSaved ? "收藏图像" : "相册目录"}"><div class="modal-top"><span>RHINE OPTICS / ${isSettings ? "ACCOUNT & PREFERENCES" : "VISUAL DIRECTORY"}</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>${isSettings ? settingsMarkup() : `<h2>${isSaved ? "SAVED PHOTOS" : "VISUAL CATALOG"}<small>${isSaved ? "收藏的图像档案" : "全部私人影像相册"}</small></h2>${heroCards}<div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="搜索图片名称、编号、标签、OCR 文字或备注" aria-label="搜索相册"/><span class="key">ESC</span></div><div class="gallery-filter-bar"><div class="category-filters">${categories.map((c) => `<button data-filter="${escapeHtml(c)}" class="${c === filter ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><div class="gallery-filter-actions">${aiResumeButtonMarkup(qSnap)}<button type="button" id="bulk-toggle-btn" class="bulk-toggle-btn ${bulkMode ? "active" : ""}" data-bulk-action="toggle">${bulkMode ? "完成管理" : "批量管理"}</button></div></div>${colorBar}<div id="gallery-bulk-bar" class="gallery-bulk-bar" ${bulkMode ? "" : "hidden"}></div><div id="search-results" class="gallery-grid"></div><div class="modal-bottom"><span id="result-count"></span><span>LOCAL PRIVATE VAULT <i>●</i> ${biliAccount.loggedIn ? "BILIBILI LINKED" : "OFFLINE READY"}</span></div>`}</section></div>`;
+  $("#modal-root").innerHTML = observing
+    ? observatoryMarkup(records, archiveColumns, saved)
+    : isSettings
+      ? `<div class="modal-backdrop"><section class="terminal-modal settings-modal" role="dialog" aria-modal="true" aria-label="账号与系统设置"><div class="modal-top"><span>RHINE OPTICS / ACCOUNT & PREFERENCES</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div>${settingsMarkup()}</section></div>`
+      : galleryMarkup({
+          favorites: isSaved, linked: biliAccount.loggedIn, query: searchQuery,
+          categories, filter, aiButton: aiResumeButtonMarkup(getAiQueueSnapshot()),
+        });
   const backdrop = $(".modal-backdrop");
   backdrop.hidden = true;
   modalTransition = new SurfaceTransition(backdrop, $(".terminal-modal"));
   modalTransition.show(!motionActive("surfaceTransitions"));
   if (isSettings) updateQualitySummary();
   if (!isSettings && !observing) {
+    const tags = $<HTMLSelectElement>("#catalog-tag");
+    const refreshTags = () => {
+      const choices = new Set<string>();
+      for (const record of records) {
+        if ((privateOnly && record.isDemo) || (isSaved && !saved.has(record.id))) continue;
+        for (const tag of record.tags ?? []) if (tag) choices.add(tag);
+      }
+      if (tagFilter) choices.add(tagFilter);
+      tags.replaceChildren(new Option("全部标签", ""), ...[...choices].sort().map(t => new Option(t,t)));
+      tags.value = tagFilter;
+    };
+    const popup = $<HTMLDetailsElement>(".catalog-filter");
+    popup.addEventListener("toggle", () => {
+      if (popup.open) refreshTags();
+    });
+    tags.onchange = () => { tagFilter = tags.value; renderResults(); };
     renderResults();
     requestAnimationFrame(() => {
-      if (backdrop.isConnected && !modalClosing) $("#archive-search").focus();
+      if (backdrop.isConnected && !modalClosing && !matchMedia("(pointer: coarse)").matches) $("#archive-search").focus();
     });
   } else
     requestAnimationFrame(() => {
@@ -1101,7 +1106,8 @@ function syncBulkBar() {
   const toggleBtn = document.getElementById("bulk-toggle-btn");
   if (toggleBtn) {
     toggleBtn.classList.toggle("active", bulkMode);
-    toggleBtn.textContent = bulkMode ? "完成管理" : "批量管理";
+    toggleBtn.textContent = bulkMode ? "完成" : "选择";
+    toggleBtn.setAttribute("aria-pressed",String(bulkMode));
   }
   if (!bar) return;
   bar.hidden = !bulkMode;
@@ -1121,48 +1127,9 @@ function syncBulkBar() {
 function renderResults() {
   const results = getFilteredGalleryRecords();
   const grid = $("#search-results");
-  const tagSlot = document.getElementById("active-tag-pill-slot");
-  if (tagSlot) {
-    tagSlot.innerHTML = tagFilter
-      ? `<button type="button" class="active-tag-pill" data-clear-tag-filter title="清除标签筛选">#${escapeHtml(tagFilter)} ×</button>`
-      : "";
-  }
+  syncGalleryFilters(colorFilter,tagFilter);
   grid.innerHTML = results.length
-    ? results
-        .map(({ r, i }) => {
-          const isFav = saved.has(r.id);
-          const isSel = bulkSelected.has(r.id);
-          const cornerControls = bulkMode
-            ? `<div class="gallery-card-actions"><span class="gallery-bulk-check">${isSel ? "✓" : ""}</span></div>`
-            : `<div class="gallery-card-actions"><button type="button" class="gallery-card-icon ${isFav ? "is-saved" : ""}" data-grid-fav="${escapeHtml(r.id)}" title="${isFav ? "取消收藏" : "收藏图像"}" aria-label="${isFav ? "取消收藏" : "收藏图像"}">${isFav ? "★" : "☆"}</button><button type="button" class="gallery-card-icon is-del" data-grid-del="${escapeHtml(r.id)}" title="删除此图像档案" aria-label="删除此图像档案">×</button></div>`;
-          const aiPill =
-            r.aiStatus === "pending"
-              ? `<span class="gallery-ai-pill is-pending">AI 队列中</span>`
-              : r.aiStatus === "failed"
-                ? `<span class="gallery-ai-pill is-failed" title="${escapeHtml(r.aiError || "上次解析中断，可点击续跑重试")}">AI 待重试</span>`
-                : isRecordAiDone(r)
-                  ? `<span class="gallery-ai-pill is-done">✦ AI</span>`
-                  : "";
-          const spectrumBar =
-            r.palette && r.palette.length > 0
-              ? `<div class="gallery-spectrum-bar" aria-hidden="true">${r.palette
-                  .slice(0, 3)
-                  .map((hex) => `<i style="background:${escapeHtml(hex)}"></i>`)
-                  .join("")}</div>`
-              : "";
-          const tagPills =
-            r.tags && r.tags.length > 0
-              ? `<div class="gallery-card-tags">${r.tags
-                  .slice(0, 2)
-                  .map(
-                    (t) =>
-                      `<button type="button" class="gallery-tag-chip ${tagFilter === t ? "active" : ""}" data-tag-filter="${escapeHtml(t)}" title="按标签筛选：${escapeHtml(t)}">${escapeHtml(t)}</button>`,
-                  )
-                  .join("")}</div>`
-              : "";
-          return `<article class="gallery-card ${bulkMode && isSel ? "bulk-selected" : ""}" data-result="${i}" data-record-id="${escapeHtml(r.id)}"><div class="gallery-thumb-wrap"><img data-photo-src="${escapeHtml(r.source)}" src="${r.source.startsWith("data:") ? escapeHtml(r.source) : ""}" alt="${escapeHtml(r.title)}" loading="lazy" /><span class="gallery-badge">${escapeHtml(r.id)} · ${escapeHtml(r.format)}</span>${cornerControls}${aiPill}${spectrumBar}</div><div class="gallery-card-meta"><div class="gallery-card-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>${tagPills}<div class="gallery-card-sub"><span>${escapeHtml(r.category)}</span><button type="button" class="gallery-card-copy" data-grid-copy="${i}" ${r.source.startsWith("vault:") ? "hidden" : ""}>复制直链</button></div></div></article>`;
-        })
-        .join("")
+    ? results.map(({r,i}) => galleryCard(r,i,saved.has(r.id),bulkSelected.has(r.id),bulkMode)).join("")
     : `<div class="empty-results" style="grid-column:1/-1"><span>∅</span><strong>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "尚无收藏图像" : "没有匹配的图像档案"}</strong><p>${modal === "saved" && !searchQuery && colorFilter === "all" && !tagFilter ? "在图像卡片右上角点击「☆」即可收藏在此处。" : "试试其他关键词、色系或重置筛选。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部相册 →" : "重置筛选 →"}</button></div>`;
   $("#result-count").textContent =
     `${String(results.length).padStart(2, "0")} SPECIMENS FOUND${privateOnly ? " · 仅私人档案" : ""}`;
@@ -1188,7 +1155,10 @@ function motionPreferenceNoteMarkup() {
   return `<div id="motion-preference-note" class="motion-preference-note"><p>${motionSummary(prefs.motion)}</p><span>预设：${preset === "full" ? "完整动画" : preset === "reduced" ? "减少动画" : "自定义"} · 选择会保存在本机</span>${allEnabled ? "" : '<button data-action="enable-motion">启用完整动画并重播 ↻</button>'}</div>`;
 }
 function settingsMarkup() {
-  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}${renderColumnSettingsMarkup()}${renderAiSettingsMarkup(getAiConfig(), cachedAiModels)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>${shortcutModifier}O</kbd> 上传 <kbd>${shortcutModifier}V</kbd> 贴图 <kbd>/</kbd>/<kbd>${shortcutModifier}K</kbd> 目录 <kbd>${shortcutModifier},</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / ${appVersion} · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
+  const menuBar = isTauriDesktop() && !isWindows
+    ? `<label><div><strong>菜单栏快速上传</strong><span>显示莱茵双环图标，关闭窗口后仍可从菜单栏上传图片</span></div><input type="checkbox" id="menu-bar-upload" ${prefs.menuBar ? "checked" : ""}/><i class="toggle"></i></label>`
+    : "";
+  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}${renderColumnSettingsMarkup()}${renderAiSettingsMarkup(getAiConfig(), cachedAiModels)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}${menuBar}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>${shortcutModifier}O</kbd> 上传 <kbd>${shortcutModifier}V</kbd> 贴图 <kbd>/</kbd>/<kbd>${shortcutModifier}K</kbd> 目录 <kbd>${shortcutModifier},</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / ${appVersion} · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
 }
 
 document.addEventListener("input", (e) => {
@@ -1218,6 +1188,21 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id === "menu-bar-upload") {
+    el.disabled = true;
+    const enabled = el.checked;
+    void setTrayEnabled(biliAccount.loggedIn, enabled)
+      .then(() => {
+        prefs.menuBar = enabled;
+        savePrefs();
+      })
+      .catch((error) => {
+        el.checked = prefs.menuBar;
+        notify("菜单栏设置失败 · " + String(error));
+      })
+      .finally(() => { el.disabled = false; });
+    return;
+  }
   if (el.id === "quality-preset" && Object.hasOwn(qualityPresets, el.value)) {
     prefs.rendering = { ...qualityPresets[el.value as QualityPreset] };
     savePrefs();
@@ -1432,6 +1417,11 @@ document.addEventListener("click", async (e) => {
   if (modalClosing) return;
 
   const target = e.target as Element;
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>(".catalog-tools[open]")) {
+    if (!menu.contains(target) || (!menu.classList.contains("catalog-filter") && target.closest("button"))) {
+      menu.open = false;
+    }
+  }
   const obs = target.closest<HTMLElement>("[data-obs-track],[data-obs-tone],[data-obs-tag]");
   if (obs && modal === "observatory") {
     const {obsTrack,obsTone,obsTag} = obs.dataset;
@@ -1576,33 +1566,9 @@ document.addEventListener("click", async (e) => {
   }
 
   const colorBtn = target.closest<HTMLElement>("[data-color-filter]");
-  if (colorBtn) {
-    e.stopPropagation();
-    colorFilter = (colorBtn.dataset.colorFilter as ColorTone | "all") ?? "all";
-    document
-      .querySelectorAll("[data-color-filter]")
-      .forEach((b) =>
-        b.classList.toggle(
-          "active",
-          (b as HTMLElement).dataset.colorFilter === colorFilter,
-        ),
-      );
-    renderResults();
-    return;
-  }
-
-  const tagFilterBtn = target.closest<HTMLElement>("[data-tag-filter]");
-  if (tagFilterBtn) {
-    e.stopPropagation();
-    const nextTag = tagFilterBtn.dataset.tagFilter ?? "";
-    tagFilter = tagFilter === nextTag ? "" : nextTag;
-    renderResults();
-    return;
-  }
-
-  if (target.closest("[data-clear-tag-filter]")) {
-    e.stopPropagation();
-    tagFilter = "";
+  if (colorBtn || target.closest('[data-action="clear-facets"]')) {
+    colorFilter = (colorBtn?.dataset.colorFilter as ColorTone | "all") ?? "all";
+    if (!colorBtn) tagFilter = "";
     renderResults();
     return;
   }
@@ -1831,12 +1797,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
 
-  const uploadCard = target.closest<HTMLElement>('.gallery-upload-card');
-  if (uploadCard && !target.closest('[data-bili-action]')) {
-    $<HTMLInputElement>("#album-file-input").click();
-    return;
-  }
-
   const el = target.closest<HTMLElement>("button");
   if (!el) return;
   if (el.dataset.action === "motion-preset") {
@@ -1862,14 +1822,10 @@ document.addEventListener("click", async (e) => {
   }
   if (el.dataset.filter) {
     filter = el.dataset.filter;
-    document
-      .querySelectorAll("[data-filter]")
-      .forEach((b) =>
-        b.classList.toggle(
-          "active",
-          (b as HTMLElement).dataset.filter === filter,
-        ),
-      );
+    document.querySelectorAll<HTMLElement>("[data-filter]").forEach(b => {
+      b.classList.toggle("active", b.dataset.filter === filter);
+      b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
+    });
     renderResults();
     return;
   }
@@ -2014,7 +1970,8 @@ $<HTMLInputElement>("#album-import-input").addEventListener("change", (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];
   if (f) {
-    void importAlbumBackup(f, notify, () => {
+    void importAlbumBackup(f, notify, (repairs) => {
+      applyIdRepairs(repairs);
       select(0);
       scene?.refreshSelectedPhoto(0);
       if (modal) renderModal();
@@ -2094,6 +2051,13 @@ document.addEventListener("keydown", (e) => {
     e.target instanceof HTMLTextAreaElement ||
     e.target instanceof HTMLSelectElement;
   if (e.key === "Escape") {
+    const menu = document.querySelector<HTMLDetailsElement>(".catalog-tools[open]");
+    if (menu) {
+      e.preventDefault();
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+      return;
+    }
     if (modal) closeModal();
     else if (mode === "detail" || (mode === "boot" && ready)) {
       const sound = mode === "detail" ? "back" : "ui-tick";
@@ -2554,7 +2518,7 @@ async function start() {
       syncThreeButton();
     }
     const [persisted, account] = await Promise.all([
-      loadPersistedAlbum().catch(error => {
+      loadPersistedAlbum(applyIdRepairs).catch(error => {
         throw new Error("档案库读取失败 · " + String(error));
       }),
       getBiliAccount(),
@@ -2593,7 +2557,7 @@ async function start() {
       completeStartup(false);
     }
     syncAiQueueUi(getAiQueueSnapshot());
-    if (isTauriDesktop()) void installTray(biliAccount.loggedIn, files => handleAlbumFiles(files, true))
+    if (isTauriDesktop()) void installTray(biliAccount.loggedIn, isWindows || prefs.menuBar, files => handleAlbumFiles(files, true))
       .catch(error => notify("系统托盘初始化失败 · " + String(error)));
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("档案库读取失败")) {

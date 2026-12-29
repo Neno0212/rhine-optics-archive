@@ -28,10 +28,15 @@ const samples = DEMO_RECORDS.map((r, i) => ({
   department: "本机 · 测试档案",
   tags: r.tags.filter((t) => t !== "示例"),
 }));
-const legacy = JSON.stringify(samples);
+// Two distinct blue records share a legacy ID. The later valid ID X-010
+// must be reserved before assigning X-011 to the second blue record.
+const legacy = JSON.stringify(
+  samples.map((r, i) => (i === 3 ? { ...r, id: samples[1].id } : r)),
+);
+samples[3].id = "X-011";
 writeFileSync(join(vault, "album.json"), legacy, { flag: "wx" });
 const image = resolve("src-tauri/icons/128x128.png");
-const importedId = "X-" + String(samples.length + 1).padStart(3, "0");
+const importedId = "X-" + String(samples.length + 2).padStart(3, "0");
 
 // WebView2 can render normally even when CDP Page.captureScreenshot stalls.
 // Use Windows' own window capture for both the installer and the test executable.
@@ -187,6 +192,14 @@ async function withApp(port, test) {
         () =>
           !document.querySelector(".modal-backdrop[data-transition=opening]"),
       );
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolve(true)),
+            ),
+          ),
+      );
       await delay(800); // Let the modal paint and background rendering pause.
       captureWindow(child.pid, name);
     });
@@ -243,10 +256,42 @@ await withApp(9223, async (page, capture) => {
     ),
   );
   assert.match(
-    await page.locator(".gallery-upload-card strong").innerText(),
+    await page.locator(".catalog-upload").getAttribute("title"),
     /Ctrl\+V/,
   );
   await capture("03-gallery");
+  const click = (selector) =>
+    page.locator(selector).evaluate((el) => el.click());
+  await click(".catalog-filter summary");
+  await click('[data-action="clear-facets"]');
+  await click(".catalog-filter summary");
+  assert.equal(await page.locator(".gallery-card").count(), samples.length);
+  assert.equal(await page.locator(".catalog-tools[open]").count(), 0);
+  assert.ok(
+    await page.locator(".gallery-modal").evaluate((el) => {
+      const grid = el.querySelector(".gallery-grid");
+      return (
+        grid.clientHeight > el.clientHeight / 2 &&
+        el.scrollWidth <= el.clientWidth + 1
+      );
+    }),
+    "Catalog must prioritize the photo grid",
+  );
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll(".gallery-card img")]
+      .slice(0, 6)
+      .every((img) => img.naturalWidth > 0),
+  );
+  await capture("04-catalog");
+  await click("#bulk-toggle-btn");
+  await click('[data-record-id="X-011"] .catalog-photo');
+  assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 1);
+  await click("#bulk-toggle-btn");
+  assert.equal(await page.locator(".gallery-card.bulk-selected").count(), 0);
+  assert.equal(readFileSync(join(vault, "album.json"), "utf8"), legacy);
+  console.log(
+    "Duplicate preserved as X-011, original JSON intact, grid and selection verified",
+  );
   await close(page);
   // Supply the same PNG bytes through the normal file input change handler.
   await page.locator("#album-file-input").evaluate(

@@ -101,9 +101,31 @@ fn save(
 
 // Legacy albums can be gigabytes of base64. Parse one photo at a time,
 // keeping the marker and every index row in the same transaction.
+#[derive(serde::Deserialize)]
+struct LegacyId {
+    id: String,
+}
+
+// Scan only IDs before assigning replacements. A later, valid record may own
+// the very next number. Unknown fields (including base64 images) are skipped.
+fn last_number(legacy: &Path) -> Result<u64> {
+    let file = std::io::BufReader::new(fs::File::open(legacy).map_err(err)?);
+    let ids: Vec<LegacyId> = serde_json::from_reader(file).map_err(err)?;
+    Ok(ids
+        .iter()
+        .filter_map(|row| row.id.strip_prefix("X-")?.parse::<u64>().ok())
+        .filter(|&n| n <= 9_007_199_254_740_991)
+        .max()
+        .unwrap_or(0))
+}
+
+type Repairs = Vec<(String, String)>;
+
 struct LegacyAlbum<'a, 'db> {
     tx: &'a Transaction<'db>,
     root: &'a Path,
+    last: u64,
+    repairs: &'a mut Repairs,
 }
 
 impl<'de> serde::de::Visitor<'de> for LegacyAlbum<'_, '_> {
@@ -120,8 +142,24 @@ impl<'de> serde::de::Visitor<'de> for LegacyAlbum<'_, '_> {
             .tx
             .prepare("INSERT INTO positions(id) VALUES(?)")
             .map_err(Error::custom)?;
-        while let Some(item) = seq.next_element::<Value>()? {
-            let id = item["id"].as_str().unwrap_or_default().to_owned();
+        let mut seen = std::collections::HashSet::new();
+        let mut last = self.last;
+        while let Some(mut item) = seq.next_element::<Value>()? {
+            let mut id = item["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| A::Error::custom("缺少档案编号"))?
+                .to_owned();
+            if !seen.insert(id.clone()) {
+                last += 1;
+                let new_id = format!("X-{last:03}");
+                if last > 9_007_199_254_740_991 {
+                    return Err(A::Error::custom("档案编号超出安全范围"));
+                }
+                self.repairs.push((id, new_id.clone()));
+                id = new_id;
+                item["id"] = Value::String(id.clone());
+            }
             save(self.tx, self.root, vec![item], None).map_err(Error::custom)?;
             position.execute([id]).map_err(Error::custom)?;
         }
@@ -130,6 +168,10 @@ impl<'de> serde::de::Visitor<'de> for LegacyAlbum<'_, '_> {
 }
 
 fn open(root: &Path) -> Result<Connection> {
+    open_with_repairs(root, &mut Vec::new())
+}
+
+fn open_with_repairs(root: &Path, repairs: &mut Repairs) -> Result<Connection> {
     let mut db = Connection::open(root.join("archive.sqlite")).map_err(err)?;
     db.execute_batch("PRAGMA foreign_keys=ON;").map_err(err)?;
     let version: u32 = db
@@ -147,10 +189,18 @@ fn open(root: &Path) -> Result<Connection> {
         PRAGMA user_version=1;").map_err(err)?;
     let legacy = root.join("album.json");
     if legacy.try_exists().map_err(err)? {
-        let file = std::io::BufReader::new(fs::File::open(legacy).map_err(err)?);
+        let file = std::io::BufReader::new(fs::File::open(&legacy).map_err(err)?);
         let mut reader = serde_json::Deserializer::from_reader(file);
-        serde::Deserializer::deserialize_seq(&mut reader, LegacyAlbum { tx: &tx, root })
-            .map_err(err)?;
+        serde::Deserializer::deserialize_seq(
+            &mut reader,
+            LegacyAlbum {
+                tx: &tx,
+                root,
+                last: last_number(&legacy)?,
+                repairs,
+            },
+        )
+        .map_err(err)?;
         reader.end().map_err(err)?;
     }
     tx.commit().map_err(err)?;
@@ -166,22 +216,36 @@ pub(crate) fn sources(root: &Path) -> Result<std::collections::HashSet<String>> 
     rows.collect::<rusqlite::Result<_>>().map_err(err)
 }
 
+#[cfg(test)]
 fn load(root: &Path) -> Result<Vec<Value>> {
-    let db = open(root)?;
+    load_album(root).map(|album| album.records)
+}
+
+#[derive(serde::Serialize)]
+pub struct Album {
+    records: Vec<Value>,
+    repairs: Repairs,
+}
+
+fn load_album(root: &Path) -> Result<Album> {
+    let mut repairs = Vec::new();
+    let db = open_with_repairs(root, &mut repairs)?;
     let mut query = db
         .prepare("SELECT record FROM positions JOIN photos USING(id) ORDER BY pos")
         .map_err(err)?;
     let rows = query
         .query_map([], |r| r.get::<_, String>(0))
         .map_err(err)?;
-    rows.map(|row| serde_json::from_str(&row.map_err(err)?).map_err(err))
-        .collect()
+    let records = rows
+        .map(|row| serde_json::from_str(&row.map_err(err)?).map_err(err))
+        .collect::<Result<_>>()?;
+    Ok(Album { records, repairs })
 }
 
 #[tauri::command]
-pub async fn album_load(app: AppHandle) -> Result<Vec<Value>> {
+pub async fn album_load(app: AppHandle) -> Result<Album> {
     let root = storage::app_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || load(&root))
+    tauri::async_runtime::spawn_blocking(move || load_album(&root))
         .await
         .map_err(err)?
 }
@@ -296,6 +360,43 @@ mod tests {
         tx.commit().unwrap();
         assert_eq!(load(root).unwrap(), vec![legacy[1].clone()]);
     }
+    #[test]
+    fn duplicate_legacy_ids_keep_every_record_and_reserve_later_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut legacy = json!([
+            {"id":"X-022","source":"https://example.org/first"},
+            {"id":"X-022","source":"data:image/png;base64,YWJj","title":"second"},
+            {"id":"X-023","source":"https://example.org/later"},
+            {"id":"X-022","source":"https://example.org/third"},
+            {"id":"X-023","source":"https://example.org/later"}
+        ]);
+        let original = legacy.to_string();
+        fs::write(root.join("album.json"), &original).unwrap();
+        let album = load_album(root).unwrap();
+        assert_eq!(
+            json!(album.repairs),
+            json!([["X-022", "X-024"], ["X-022", "X-025"], ["X-023", "X-026"]])
+        );
+        assert!(load_album(root).unwrap().repairs.is_empty());
+        let items = album.records;
+        let content = key(items[1]["source"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            fs::read(root.join("originals").join(content)).unwrap(),
+            b"abc"
+        );
+        legacy[1]["source"] = items[1]["source"].clone();
+        legacy[1]["id"] = json!("X-024");
+        legacy[3]["id"] = json!("X-025");
+        legacy[4]["id"] = json!("X-026");
+        assert_eq!(json!(items), legacy);
+        assert_eq!(load(root).unwrap(), items);
+        assert_eq!(
+            fs::read_to_string(root.join("album.json")).unwrap(),
+            original
+        );
+    }
+
     #[test]
     fn generated_preview_is_bounded_and_original_is_shared() {
         let dir = tempfile::tempdir().unwrap();

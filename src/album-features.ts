@@ -1,3 +1,4 @@
+import { repairDuplicateIds, type IdRepair } from "./archive-ids";
 import { shortcutModifier } from "./shortcuts";
 import QRCode from "qrcode";
 import {
@@ -608,7 +609,7 @@ export async function exportAlbumBackup(notify: (msg: string) => void) {
 export async function importAlbumBackup(
   file: File,
   notify: (msg: string) => void,
-  onReload: () => void,
+  onReload: (repairs: IdRepair[]) => void,
 ) {
   try {
     const text = await file.text();
@@ -623,15 +624,16 @@ export async function importAlbumBackup(
       return;
     }
     if (
-      new Set(list.map((r) => r.id)).size !== list.length ||
       list.some(
-        (r) => !r.id || !r.source || !r.title || !Array.isArray(r.findings),
+        (r) => typeof r?.id !== "string" || !r.id || typeof r.source !== "string" || !r.source || !r.title || !Array.isArray(r.findings),
       )
     ) {
-      notify("档案编号重复或记录不完整");
+      notify("档案编号无效或记录不完整");
       return;
     }
-    if (!(await confirmArchiveChange("导入将替换当前档案目录，是否继续？")))
+    const repairs = repairDuplicateIds(list);
+    const note = repairs.length ? `检测到 ${repairs.length} 条重号记录，将分配新编号并保留所有图片。` : "";
+    if (!(await confirmArchiveChange(note + "导入将替换当前档案目录，是否继续？")))
       return;
     if (isTauriDesktop()) {
       for (const r of list) {
@@ -644,7 +646,7 @@ export async function importAlbumBackup(
     await savePersistedAlbum(list);
     replaceAllRecords(list);
     emitAiQueueUpdate();
-    onReload();
+    onReload(repairs);
     notify(`已成功导入 ${list.length} 条影像档案`);
   } catch (error) {
     notify("导入失败 · " + String(error));

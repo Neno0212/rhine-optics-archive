@@ -34,7 +34,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main"
-                    && window.try_state::<tray::Tray>().is_some()
+                    && tray::visible(window.app_handle())
                     && window.hide().is_ok()
                 {
                     api.prevent_close();
