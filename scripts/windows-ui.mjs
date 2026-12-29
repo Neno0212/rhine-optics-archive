@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
@@ -51,6 +52,54 @@ function captureWindow(pid, name) {
   console.log("Captured", name);
 }
 
+// WebView2 can outlive its desktop host. Wait for the previous listener to
+// disappear before reusing the same profile and debugging port.
+const hosts = ["127.0.0.1", "::1"];
+function listening(host, port) {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host, port });
+    const finish = (active) => {
+      socket.destroy();
+      resolve(active);
+    };
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+    socket.setTimeout(1000, () => finish(true));
+  });
+}
+
+async function waitForShutdown(port) {
+  const deadline = Date.now() + 60000;
+  do {
+    const active = await Promise.all(
+      hosts.map((host) => listening(host, port)),
+    );
+    if (!active.some(Boolean)) return;
+    await delay(500);
+  } while (Date.now() < deadline);
+  throw new Error("Previous WebView2 listener did not exit");
+}
+
+async function connectWebView(child, port) {
+  const deadline = Date.now() + 120000;
+  let cause;
+  do {
+    assert.equal(child.exitCode, null, "Desktop app exited during startup");
+    for (const host of hosts) {
+      const url = "http://" + (host === "::1" ? "[::1]" : host) + ":" + port;
+      try {
+        // Retry the handshake itself, since a successful HTTP probe does not
+        // guarantee that the WebSocket is accepting connections yet.
+        return await chromium.connectOverCDP(url, { timeout: 15000 });
+      } catch (error) {
+        cause = error;
+      }
+    }
+    await delay(500);
+  } while (Date.now() < deadline);
+  throw new Error("WebView2 test endpoint unavailable", { cause });
+}
+
 async function withApp(port, test) {
   const profile = join(process.env.RUNNER_TEMP, "Rhine-WebView2");
   const child = spawn(RHINE_TEST_EXE, [], {
@@ -61,32 +110,13 @@ async function withApp(port, test) {
   });
   let browser, page;
   try {
-    const hosts = ["127.0.0.1", "[::1]"];
-    let endpoint;
-    for (let i = 0; i < 180 && !endpoint; i++) {
-      assert.equal(child.exitCode, null, "Desktop app exited during startup");
-      for (const host of hosts) {
-        const url = "http://" + host + ":" + port;
-        if (
-          await fetch(url + "/json/version").then(
-            (r) => r.ok,
-            () => false,
-          )
-        ) {
-          endpoint = url;
-          break;
-        }
-      }
-      if (!endpoint) await delay(500);
-    }
+    browser = await connectWebView(child, port);
     console.log(
       "WebView2 profile created:",
       existsSync(profile),
       "database:",
       existsSync(join(vault, "archive.sqlite")),
     );
-    assert.ok(endpoint, "WebView2 test endpoint unavailable");
-    browser = await chromium.connectOverCDP(endpoint, { timeout: 15000 });
     const context = browser.contexts()[0];
     page = context.pages()[0] ?? (await context.waitForEvent("page"));
     page.on("pageerror", (e) => console.error("WebView2:", e.message));
@@ -247,6 +277,7 @@ await withApp(9223, async (page, capture) => {
   await delay(1500); // Give WebView2 time to flush the favorite before a process restart.
   console.log("Imported and favorited", importedId);
 });
+await waitForShutdown(9223);
 await delay(2000);
 await withApp(9223, async (page, capture) => {
   await action(page, "saved");
