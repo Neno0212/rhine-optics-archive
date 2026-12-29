@@ -234,7 +234,7 @@ export async function getBiliAccount(): Promise<BiliAccount> {
 export async function generateBiliQr(): Promise<BiliQrGenerateResult> {
   if (!isTauriDesktop()) {
     throw new Error(
-      "当前为浏览器预览模式，请在 macOS 桌面客户端中使用 B 站扫码登录",
+      "当前为浏览器预览模式，请在桌面客户端中使用 B 站扫码登录",
     );
   }
   return tauriInvoke<BiliQrGenerateResult>("bili_qrcode_generate");
@@ -242,7 +242,7 @@ export async function generateBiliQr(): Promise<BiliQrGenerateResult> {
 
 export async function pollBiliQr(qrcodeKey: string): Promise<BiliQrPollResult> {
   if (!isTauriDesktop()) {
-    return { status: "error", message: "仅 macOS 桌面客户端支持轮询 B 站扫码" };
+    return { status: "error", message: "仅桌面客户端支持轮询 B 站扫码" };
   }
   return tauriInvoke<BiliQrPollResult>("bili_qrcode_poll", { qrcodeKey });
 }
@@ -252,7 +252,7 @@ export async function saveBiliCookie(
   biliJct: string,
 ): Promise<BiliAccount> {
   if (!isTauriDesktop()) {
-    throw new Error("请在 macOS 桌面客户端中保存 B 站登录凭证");
+    throw new Error("请在桌面客户端中保存 B 站登录凭证");
   }
   return tauriInvoke<BiliAccount>("bili_save_cookie", {
     sessdata: sessdata.trim(),

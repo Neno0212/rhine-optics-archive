@@ -212,6 +212,10 @@ await withApp(9223, async (page, capture) => {
       (i) => i.naturalWidth > 0,
     ),
   );
+  assert.match(
+    await page.locator(".gallery-upload-card strong").innerText(),
+    /Ctrl\+V/,
+  );
   await capture("03-gallery");
   await close(page);
   // Supply the same PNG bytes through the normal file input change handler.

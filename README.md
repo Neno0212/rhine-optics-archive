@@ -23,7 +23,8 @@
 
 - `originals/` 存放本机归档的图片，`thumbnails/` 存放按需生成的缩略图，原有图床缓存仍在 `cache/`。旧版已压缩过的图片只能恢复当时保存的版本。
 - 导出 JSON 时会重新嵌入本地图片，图床记录保留外链。JSON 不包含图床缓存、收藏和自定义轨道设置。导入会替换当前记录。浏览器预览继续使用 IndexedDB。
-- Windows 预览配置使用系统标题栏、托盘和 NSIS。可在 Windows 上运行 `npm ci`、`npm run tauri build -- --bundles nsis`。推送到 `feat/optical-vault` 会触发 GitHub Actions 的 **Windows preview**，检查存储测试、窗口启动和数据库初始化。工作流只生成测试制品，不发布 Release。完整交互仍需在 Windows 实机验证。
+- Windows 预览配置使用系统标题栏、托盘和 NSIS。可在 Windows 上运行 `npm ci`、`npm run tauri build -- --bundles nsis`。在窗口内按 `Ctrl+V` 贴图、`Ctrl+O` 选择图片、`Ctrl+K` 搜索。
+- 推送到 `feat/optical-vault` 会触发 GitHub Actions 的 **Windows preview**。工作流运行存储测试，安装并启动预览版，再用独立的 WebView2 测试程序检查旧相册迁移、观测台筛选、本机导入和重启后的收藏。可在运行结果的 Artifacts 中下载安装包和 `Windows-UI` 窗口截图。调试端口仅在测试程序中启用。工作流不会发布 Release。托盘交互、图床上传和显卡性能仍需实机验证。
 
 ## 核心特性
 

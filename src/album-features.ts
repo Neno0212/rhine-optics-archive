@@ -1,3 +1,4 @@
+import { shortcutModifier } from "./shortcuts";
 import QRCode from "qrcode";
 import {
   formatBytes,
@@ -252,7 +253,7 @@ export function enqueueAiRecords(
 ): number {
   if (!hasAiEndpointReady(aiConfig)) {
     opts?.notify?.(
-      "请先在设置 (⌘,) 填入 AMD Radeon Cloud / NVIDIA NIM 或本机 Ollama 配置",
+      `请先在设置 (${shortcutModifier},) 填入 AMD Radeon Cloud / NVIDIA NIM 或本机 Ollama 配置`,
     );
     return 0;
   }
@@ -502,7 +503,7 @@ export async function analyzeExistingRecord(
       await savePersistedAlbum(records);
       if (!silentMode) {
         notify(
-          "已提取本地光谱与指纹；在设置 (⌘,) 填入 AMD Radeon Cloud / AI Key 后可自动打标与分轨",
+          `已提取本地光谱与指纹；在设置 (${shortcutModifier},) 填入 AMD Radeon Cloud / AI Key 后可自动打标与分轨`,
         );
       }
       return true;
@@ -656,7 +657,7 @@ export function renderBiliSettingsMarkup(account: BiliAccount): string {
     ? `已登录：<strong>${escapeHtml(account.uname || "B站用户")}</strong> (UID: ${escapeHtml(account.uid || "—")})`
     : desktop
       ? "尚未登录 B 站账号 · 扫码登录后上传即可自动获取 B 站图床直链"
-      : "当前为网页预览模式 · 打包成 macOS 客户端后可在此直接扫码登录 B 站";
+      : "当前为网页预览模式 · 打包成桌面客户端后可在此直接扫码登录 B 站";
 
   return `
     <div class="bili-settings-box" id="bili-settings-box">
@@ -862,8 +863,8 @@ export async function startBiliQrFlow(
 
   if (!isTauriDesktop()) {
     statusEl.textContent =
-      "浏览器预览模式下受跨域限制无法直接拉取 B 站二维码；在 macOS .dmg 客户端中点击即可直接扫码登录！";
-    notify("请在 macOS 客户端中使用 B 站扫码登录");
+      "浏览器预览模式下受跨域限制无法直接拉取 B 站二维码；在桌面客户端中点击即可直接扫码登录！";
+    notify("请在桌面客户端中使用 B 站扫码登录");
     return;
   }
 

@@ -1,3 +1,4 @@
+import { isWindows, pasteShortcut } from "./shortcuts.ts";
 import type { PhotoRecord } from "./album-types";
 
 function svgUri(svg: string): string {
@@ -15,7 +16,7 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     lead: "2560 × 1440 · 412 KB",
     clearance: "WEBP",
     abstract:
-      "内置视觉示例图。登录 B 站账号后，直接将任意图片拖入窗口或按 Cmd+V 粘贴截图，即可上传至 B 站图床并封存入你自己的三维光学档案盒。",
+      `内置视觉示例图。登录 B 站账号后，直接将任意图片拖入窗口或按 ${pasteShortcut} 粘贴截图，即可上传至 B 站图床并封存入你自己的三维光学档案盒。`,
     findings: [
       "支持拖拽任意 PNG / JPG / WebP / GIF 直接归档",
       "上传历史仅保存在本机，朋友各自独立私密",
@@ -300,7 +301,7 @@ export const DEMO_RECORDS: PhotoRecord[] = [
     lead: "2560 × 1440 · 390 KB",
     clearance: "WEBP",
     abstract: "极夜上空的翡翠极光幕布，适合作为桌面剪贴板截图留档示例。",
-    findings: ["按 Cmd+V 可直接将 macOS 截屏贴入上传"],
+    findings: [`按 ${pasteShortcut} 可直接将 ${isWindows ? "Windows" : "macOS"} 截屏贴入上传`],
     source: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800">
       <defs><linearGradient id="au" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#065F46"/><stop offset="55%" stop-color="#34D399"/><stop offset="100%" stop-color="#3B82F6"/></linearGradient></defs>
       <rect width="1200" height="800" fill="#0B1218"/>

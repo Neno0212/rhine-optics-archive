@@ -1,3 +1,4 @@
+import { isWindows, pasteShortcut, shortcutModifier } from "./shortcuts";
 import { createRollingClock } from "./rolling-clock";
 import { filmEnabled } from "./film-enabled";
 import { InspectionOverlay } from "./inspection-overlay";
@@ -133,7 +134,7 @@ import {
 
 if (isTauriDesktop()) {
   document.documentElement.dataset.tauri = "true";
-  document.documentElement.dataset.platform = /Win/.test(navigator.platform) ? "windows" : "macos";
+  document.documentElement.dataset.platform = isWindows ? "windows" : "macos";
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -146,11 +147,11 @@ $("#stage").innerHTML = `
   <div id="boot-background" class="boot-background"><svg viewBox="0 0 1920 1080" preserveAspectRatio="none"><g fill="none" stroke="#fff" stroke-width="3"><path d="M-210 705C-45 705 182 704 247 567C337 377 99 306 4 435S27 680 169 631C309 584 227 314 279 111S568-113 568-113"/><path d="M1560-80C1374 114 1671 168 1601 323S1371 367 1431 480S1692 666 1559 787S1329 886 1498 1130"/><circle cx="1450" cy="648" r="346"/><circle cx="1450" cy="648" r="348"/></g></svg></div>
   <header class="brand">${brandHeading}</header>
   <nav class="system-nav" aria-label="系统导航">
-    <button data-action="upload" title="上传图像至 B 站图床 (快捷键 U / ⌘O)">＋ 上传归档 <span class="key">U</span></button>
-    <button data-action="search" title="打开相册目录 (快捷键 / / ⌘K)"><span class="nav-glyph">⌕</span> 相册目录 <span class="key">/</span></button>
+    <button data-action="upload" title="上传图像至 B 站图床 (快捷键 U / ${shortcutModifier}O)">＋ 上传归档 <span class="key">U</span></button>
+    <button data-action="search" title="打开相册目录 (快捷键 / / ${shortcutModifier}K)"><span class="nav-glyph">⌕</span> 相册目录 <span class="key">/</span></button>
     <button data-action="observatory" aria-label="光学观测台" title="光学观测台 (O)">光学观测台 <span class="key">O</span></button>
     <button data-action="saved" aria-label="查看收藏档案" title="收藏档案">＋ 收藏 <span id="saved-count">00</span></button>
-    <button class="settings-button" data-action="settings" aria-label="B站账号与系统设置" title="B站账号与系统设置 (快捷键 ⌘,)"><span class="nav-status-dot" id="nav-bili-dot" aria-hidden="true"></span>账号设置 <span class="key">,</span></button>
+    <button class="settings-button" data-action="settings" aria-label="B站账号与系统设置" title="B站账号与系统设置 (快捷键 ${shortcutModifier},)"><span class="nav-status-dot" id="nav-bili-dot" aria-hidden="true"></span>账号设置 <span class="key">,</span></button>
   </nav>
   <button id="skip" class="skip" data-action="skip">ENTER ARCHIVE <span>↗</span></button>
   <section id="boot" class="boot" aria-label="系统启动">
@@ -168,7 +169,7 @@ $("#stage").innerHTML = `
     <div class="archive-counter"><span class="tiny-label">PHOTO / SELECT</span><div><span id="selected-number">01</span><i>/</i><span class="count-total">02</span></div></div>
     <div class="archive-navigation"><button data-action="prev" aria-label="上一张图像">↑</button><div id="file-ticks" class="file-ticks"></div><button data-action="next" aria-label="下一张图像">↓</button></div>
     <div class="column-navigation"><button data-action="column-prev" aria-label="上一相册列">←</button><div><span id="column-number">ALBUM <span id="column-index">01</span> / 05</span><strong id="column-name">精选档案</strong></div><button data-action="column-next" aria-label="下一相册列">→</button></div>
-    <div class="archive-hint"><kbd>←</kbd> <kbd>→</kbd> 切相册 <span>／</span> <kbd>↑</kbd> <kbd>↓</kbd> 切照片 <span>／</span> <kbd>ENTER</kbd> 解密详情 <span>／</span> <kbd>⌘V</kbd> 贴图上传</div>
+    <div class="archive-hint"><kbd>←</kbd> <kbd>→</kbd> 切相册 <span>／</span> <kbd>↑</kbd> <kbd>↓</kbd> 切照片 <span>／</span> <kbd>ENTER</kbd> 解密详情 <span>／</span> <kbd>${shortcutModifier}V</kbd> 贴图上传</div>
   </section>
   <section id="detail-ui" class="detail-ui" aria-label="图像档案详情" hidden>
     <button class="back-button" data-action="back">← <span>ARCHIVE OVERVIEW</span><small>ESC</small></button>
@@ -786,7 +787,7 @@ function renderDetail() {
   <div class="detail-tabs" role="tablist"><button id="tab-overview" class="active" role="tab" aria-controls="tab-panel" aria-selected="true" data-tab="overview">01 <span>图像概览</span></button><button id="tab-notes" role="tab" aria-controls="tab-panel" aria-selected="false" data-tab="notes">02 <span>全部外链</span></button><button id="tab-history" role="tab" aria-controls="tab-panel" aria-selected="false" data-tab="history">03 <span>编辑与管理</span></button><i class="tab-indicator" aria-hidden="true"></i></div>
   <div id="tab-panel" class="tab-panel" role="tabpanel">${overview()}</div>
   <div class="detail-actions"><button class="solid-button" data-action="bookmark">${saved.has(r.id) ? "− REMOVE FROM SAVED" : "＋ SAVE ARCHIVE"}<span>${saved.has(r.id) ? "已收藏" : "收藏图像"}</span></button><a class="export-button" href="${escapeHtml(r.source)}" download="${escapeHtml(r.title)}.${escapeHtml(r.format.toLowerCase())}" target="_blank" rel="noopener" aria-label="下载 ${escapeHtml(r.title)}">DOWNLOAD <span>↓</span></a></div>
-  <div class="detail-footnote"><span>${r.isDemo ? "内置演示样本 · 拖拽或 Cmd+V 可传你的图" : "私人影像记录 · 本机索引"}</span><span>${String(selected + 1).padStart(3, "0")} / ${String(records.length).padStart(3, "0")}</span></div>`;
+  <div class="detail-footnote"><span>${r.isDemo ? `内置演示样本 · 拖拽或 ${pasteShortcut} 可传你的图` : "私人影像记录 · 本机索引"}</span><span>${String(selected + 1).padStart(3, "0")} / ${String(records.length).padStart(3, "0")}</span></div>`;
   if (r.source.startsWith("vault:")) {
     const link = $<HTMLAnchorElement>(".export-button");
     link.removeAttribute("href");
@@ -1032,7 +1033,7 @@ function renderModal() {
         <div class="gallery-upload-card" data-action="upload">
           <div>
             <div class="eyebrow">QUICK INGESTION / 快速上传归档</div>
-            <strong>拖入图片、按 Cmd+V 贴图，或点击上传</strong>
+            <strong>拖入图片、按 ${pasteShortcut} 贴图，或点击上传</strong>
             <p>支持 PNG / JPG / WebP / GIF · 自动存入本机私密索引</p>
             <div class="gallery-upload-actions">
               <button type="button" class="solid" data-action="upload">+ 选择本地图像</button>
@@ -1186,7 +1187,7 @@ function motionPreferenceNoteMarkup() {
   return `<div id="motion-preference-note" class="motion-preference-note"><p>${motionSummary(prefs.motion)}</p><span>预设：${preset === "full" ? "完整动画" : preset === "reduced" ? "减少动画" : "自定义"} · 选择会保存在本机</span>${allEnabled ? "" : '<button data-action="enable-motion">启用完整动画并重播 ↻</button>'}</div>`;
 }
 function settingsMarkup() {
-  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}${renderColumnSettingsMarkup()}${renderAiSettingsMarkup(getAiConfig(), cachedAiModels)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>⌘O</kbd> 上传 <kbd>⌘V</kbd> 贴图 <kbd>/</kbd>/<kbd>⌘K</kbd> 目录 <kbd>⌘,</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1.7 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
+  return `<h2>ACCOUNT & SETTINGS<small>B 站图床账号与终端设置</small></h2>${renderBiliSettingsMarkup(biliAccount)}${renderColumnSettingsMarkup()}${renderAiSettingsMarkup(getAiConfig(), cachedAiModels)}<div class="settings-list">${themeSettingsMarkup(prefs.colorTheme === "dark")}<label><div><strong>SUPER PERFORMANCE</strong><span>降低三维画质和渲染分辨率，保留完整动效；关闭后恢复原画质</span></div><input type="checkbox" data-pref="superPerformance" ${prefs.superPerformance ? "checked" : ""}/><i class="toggle"></i></label>${audioSettingsMarkup(prefs)}</div>${motionPreferenceNoteMarkup()}${motionSettingsMarkup(prefs.motion, prefs.motionPreset)}${qualityMarkup(prefs.rendering)}<div class="settings-shortcuts"><span>KEYBOARD CONTROLS</span><p><kbd>←</kbd><kbd>→</kbd> 切相册 <kbd>↑</kbd><kbd>↓</kbd> 切照片 <kbd>ENTER</kbd> 解密详情 <kbd>U</kbd>/<kbd>${shortcutModifier}O</kbd> 上传 <kbd>${shortcutModifier}V</kbd> 贴图 <kbd>/</kbd>/<kbd>${shortcutModifier}K</kbd> 目录 <kbd>${shortcutModifier},</kbd> 设置 <kbd>ESC</kbd> 返回</p></div><div class="settings-bottom">${document.fullscreenEnabled ? '<button data-action="fullscreen">FULLSCREEN <span>↗</span></button>' : ""}<button data-action="restart">重播莱茵开场动画 <span>↻</span></button></div><div class="modal-bottom"><span>RHINE OPTICS ARCHIVE / 0.1.7 · 致敬 LBEILC/RhineLabUI & Rhine-Music-Database (MIT)</span><span>PRIVATE VAULT</span></div>`;
 }
 
 document.addEventListener("input", (e) => {
@@ -2000,7 +2001,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 
-// File inputs, global drag-and-drop, and Cmd+V paste upload
+// File inputs, global drag-and-drop, and clipboard image upload
 $<HTMLInputElement>("#album-file-input").addEventListener("change", (e) => {
   const input = e.target as HTMLInputElement;
   if (input.files && input.files.length > 0) {
