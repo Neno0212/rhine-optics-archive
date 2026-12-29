@@ -1006,9 +1006,6 @@ html[data-platform="macos"]
 #stage .detail-tabs button {
   font-size: 11px;
 }
-#stage .detail-actions :is(button, a) {
-  min-height: var(--control-height);
-}
 #stage .detail-title-cn {
   color: var(--theme-muted);
   font-size: 17px;
@@ -1070,9 +1067,13 @@ html[data-platform="macos"]
 }
 #stage .detail-actions {
   gap: 12px;
+  align-items: stretch;
 }
 #stage .detail-actions :is(button, a) {
   width: auto;
+  height: auto;
+  min-height: var(--control-height);
+  padding: 6px 10px;
   flex: 1;
   display: flex;
   align-items: center;

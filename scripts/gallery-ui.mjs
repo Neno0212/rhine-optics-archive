@@ -360,6 +360,9 @@ try {
         headerGap: bounds("#detail-content").top - bounds(".system-nav").bottom,
         footerGap:
           bounds(".system-footer").top - bounds("#detail-content").bottom,
+        actionHeightDiff: Math.abs(
+          bounds(".solid-button").height - bounds(".export-button").height,
+        ),
         overflow: content.scrollWidth - content.clientWidth,
       };
     });
@@ -368,6 +371,7 @@ try {
       positions.backGap >= 0 &&
         positions.headerGap >= 0 &&
         positions.footerGap >= 0 &&
+        positions.actionHeightDiff < 1 &&
         positions.overflow <= 1,
     );
     if (width === 1280 || width === 1440) await screenshot("detail-" + width);
