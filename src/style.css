@@ -746,6 +746,10 @@ button {
 .object-caption > span {
   font-size: 37px;
   letter-spacing: -1px;
+  max-width: min(13em, 28vw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .object-caption > div {
   font-size: 10px;
@@ -1709,6 +1713,9 @@ button {
   transition: none;
 }
 .archive-atmosphere {
+  /* As the camera turns, clear the paper haze off the print. The opening
+     and the separate viewer keep their original wash. */
+  --print-focus: var(--detail-shade, 0);
   background: none;
 }
 .archive-atmosphere::before,
@@ -1727,7 +1734,7 @@ button {
   opacity: var(--detail-shade, 0);
   background: linear-gradient(
     90deg,
-    transparent 40%,
+    transparent 49%,
     rgba(var(--theme-paper-rgb), 0.2) 59%,
     rgba(var(--theme-paper-rgb), 0.92) 68%,
     var(--theme-paper) 100%
@@ -1882,13 +1889,17 @@ button {
       180deg,
       var(--theme-paper) 0%,
       rgba(var(--theme-paper-rgb), 0.82) 11%,
-      transparent 40%
+      transparent calc(40% - var(--header-fade-shift, 15%) * var(--print-focus, 0))
     ),
-    linear-gradient(0deg, rgba(var(--theme-paper-rgb), 0.94) 0%, transparent 19%),
+    linear-gradient(
+      0deg,
+      rgba(var(--theme-paper-rgb), 0.94) 0%,
+      transparent calc(19% - 6% * var(--print-focus, 0))
+    ),
     radial-gradient(
       ellipse at 48% 48%,
       transparent 35%,
-      rgba(var(--theme-paper-rgb), 0.38) 85%
+      rgba(var(--theme-paper-rgb), calc(0.38 * (1 - var(--print-focus, 0)))) 85%
     );
 }
 

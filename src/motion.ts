@@ -53,6 +53,44 @@ export function baselineSelectionWave(distance: number, age: number) {
   );
 }
 
+// Interactive selection leaves the lifted file on its rail. One crest travels
+// through its neighbours, followed by a shallower trough and a soft stop.
+export const RIPPLE_DURATION = 0.9;
+export function fileRipple(distance: number, age: number) {
+  if (age <= 0 || age >= RIPPLE_DURATION) return 0;
+  const offset = distance - age * 13;
+  const packet = bell(offset, 1.7) - 0.47 * bell(offset + 3.2, 1.55);
+  const decay = Math.exp(-age * 1.85) * smooth((RIPPLE_DURATION - age) / 0.4);
+  return 0.26 * smooth(distance / 2.3) * packet * decay;
+}
+
+export type Ripple = {
+  row: number;
+  lane: number;
+  time: number;
+  relay: boolean;
+  weight: number;
+};
+
+// Crossfade once per frame, before evaluating the field at hundreds of points.
+// The latest input takes a share of the previous wave instead of adding a crest.
+// The relay game keeps its original additive response and lifetime.
+export function mixRipples(pulses: Ripple[], now: number) {
+  let remaining = 1;
+  for (let i = pulses.length - 1; i >= 0; i--) {
+    const pulse = pulses[i];
+    const age = now - pulse.time;
+    if (pulse.relay) {
+      if (age >= 3.2) pulses.splice(i, 1);
+    } else if (age >= RIPPLE_DURATION || remaining < 0.001) {
+      pulses.splice(i, 1);
+    } else {
+      pulse.weight = remaining * smooth(age / 0.15);
+      remaining -= pulse.weight;
+    }
+  }
+}
+
 // Retained for the comparison experiments; the user chose the signed baseline.
 export function selectionWave(distance: number, age: number) {
   return Math.max(0, baselineSelectionWave(distance, age));
@@ -102,7 +140,8 @@ export const ALIGNMENT_EPSILON = 0.001;
 // Hold altitude while facing back into the slot. Descent begins only once
 // alignment is complete; this also applies to independently returning copies.
 export function returnStep(angle: number, dt: number, reduced = false) {
-  const next = angle * Math.exp(-dt * (reduced ? 35 : 7));
+  if (reduced) return 0;
+  const next = angle * Math.exp(-dt * 13);
   return Math.abs(next) <= ALIGNMENT_EPSILON ? 0 : next;
 }
 export interface Spring {
@@ -115,4 +154,26 @@ export function damp(s: Spring, target: number, rate: number, dt: number) {
   const decay = Math.exp(-rate * dt);
   s.value = target + (delta + impulse * dt) * decay;
   s.velocity = (s.velocity - rate * impulse * dt) * decay;
+}
+
+// A rail may retarget while moving, including when a returning copy is picked
+// back up. Limit the carried velocity to the monotone critical-damping range.
+export function track(
+  s: Spring,
+  target: number,
+  rate: number,
+  dt: number,
+  animate: boolean,
+) {
+  const limit = rate * (target - s.value);
+  if (!animate || Math.abs(target - s.value) < 0.0001) {
+    s.value = target;
+    s.velocity = 0;
+    return;
+  }
+  s.velocity = Math.max(
+    Math.min(0, limit),
+    Math.min(Math.max(0, limit), s.velocity),
+  );
+  damp(s, target, rate, dt);
 }

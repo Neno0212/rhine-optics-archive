@@ -3,6 +3,7 @@ import { disposeThreeTree } from "./three-resources";
 import { themeEnvironment } from "./theme-material";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createArchiveLighting } from "./archive-lighting";
+import { CASSETTE_RADIUS } from "./photo-window";
 import { damp } from "./motion";
 import { ViewerCameraMotion } from "./viewer-camera";
 import { normalizeQuality, type RenderQuality } from "./render-quality";
@@ -698,11 +699,12 @@ export class ModelViewer {
       this.camera.updateProjectionMatrix();
       this.controlCamera.updateProjectionMatrix();
     }
-    // Match the detail scene's gentle haze without washing out the object as
-    // the user zooms. The assembled model is centered on the world origin.
+    // Keep the mounted photo clear at every zoom. Restore depth haze as
+    // the pieces separate along the optical axis.
     const fog = this.scene.fog as THREE.Fog;
     const objectDistance = this.camera.position.length();
-    fog.near = Math.max(0, objectDistance - 1);
+    const focusDepth = THREE.MathUtils.lerp(CASSETTE_RADIUS, -1, this.spread.value);
+    fog.near = Math.max(0, objectDistance + focusDepth);
     fog.far = objectDistance + 12;
     this.source?.setView?.(this.camera.position.z);
     if (this.quality.antialias === "smaa") this.pipeline.composer.render();

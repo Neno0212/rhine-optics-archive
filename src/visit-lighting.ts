@@ -148,6 +148,7 @@ vec3 laminate(){
   const mat3 after=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
   vec3 light=inverse(before)*unmap(inverse(after)*c);
   vec3 dark=vec3(.037,.049,.055)*(.24+1.34*c.g);
+  if(visitOpening<.5)return seatedLaminate(part,visitCoord.z,light,dark);
   if(part==3||part==4) dark=vec3(.239,.118,.047);
   return mix(light,mix(dark,vec3(.84,.435,.12),.61*(1.-e.a)/.84),visitDark);
 }

@@ -29,10 +29,15 @@ export class CardAppearance {
   }
 
   prepare(group: THREE.Group) {
+    // The viewer reparents parts after preparation. Retain the material,
+    // whose map can change as the main scene hands off a returning print.
+    const plate = group.children.find(
+      child => child.userData.surface === "Photo_Plate",
+    ) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
     for (const child of group.children) {
       const mesh = child as THREE.Mesh;
       const name = mesh.userData.surface as string;
-      if (name === "Photo_Plate") {
+      if (name === "Photo_Plate" || name === "Spine_Label") {
         continue;
       }
       if (this.rotors && name === "Visit_Rotor") {
@@ -58,7 +63,7 @@ export class CardAppearance {
       mesh.userData.appearance = amount;
       mesh.userData.glassClarity = clarity;
       if (this.filmCue && name === "Frosted_Polymer") mesh.userData.filmAssembly = {value:1};
-      mat.onBeforeCompile = (shader) => {
+      mat.onBeforeCompile = (shader, renderer) => {
         if (mat.userData.opticalOrder)
           shader.fragmentShader = internalOpticsFragment(shader.fragmentShader);
         shader.uniforms.archiveQuality = amount;
@@ -67,6 +72,14 @@ export class CardAppearance {
           "uniform float archiveQuality;\nuniform float archiveClarity;\n" +
           shader.fragmentShader;
         if (name === "Frosted_Polymer") {
+          if (this.stock?.hero) {
+            shader.uniforms.archivePrint = {
+              get value() { return plate?.material.map ?? null; },
+            };
+            shader.uniforms.resolvePrint = {
+              get value() { return !!plate && renderer.transmissionResolutionScale < 1; },
+            };
+          }
           shader.vertexShader =
             "varying float vArchiveHeight;\nvarying vec2 vArchiveProjectedAxis;\n" + shader.vertexShader;
           shader.vertexShader = shader.vertexShader.replace(
@@ -175,6 +188,12 @@ export class CardAppearance {
         mesh.visible = value > .001;
         continue;
       }
+      if (mesh.userData.surface === "Photo_Plate") {
+        // The print belongs to the opaque capture. Let the lifting cover
+        // blend with the tray rather than fading the print through the lid.
+        mesh.visible = value > .001;
+        continue;
+      }
       const palette = this.palettes.get(mesh.userData.surface);
       if (!palette) {
         // The printed canvas belongs to this file, including returning copies.
@@ -228,7 +247,7 @@ export class CardAppearance {
     for (const child of group.children) {
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.MeshBasicMaterial;
-      if (!mesh.userData.surface) mat.map?.dispose();
+      if (!mesh.userData.surface || mesh.userData.snapshot) mat.map?.dispose();
       mat.dispose();
     }
   }

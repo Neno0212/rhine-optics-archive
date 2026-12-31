@@ -55,6 +55,7 @@ export class Visit {
   readonly pitch = { value: 0.62 };
   private readonly samples: Float32Array;
   private readonly opening = { value: 0 };
+  private readonly detail = { value: 0 };
   private readonly softness = { value: new THREE.Vector4() };
   private readonly light: THREE.DataTexture;
   private readonly ramps: THREE.DataTexture;
@@ -154,6 +155,7 @@ export class Visit {
       visitPitch: this.pitch,
       visitTime: this.frame,
       visitOpening: this.opening,
+      visitDetail: this.detail,
     });
   }
 
@@ -248,6 +250,7 @@ export class Visit {
             f,
           );
     this.opening.value = source === null ? 0 : 1;
+    this.detail.value = detail;
     const i = Math.floor(f) - 673;
     for (let j = 0; j < 13; j++)
       this.values[j] = THREE.MathUtils.lerp(
@@ -342,6 +345,7 @@ uniform sampler2D visitRamps;
 uniform float visitTime;
 uniform float visitValues[13];
 uniform float visitOpening;
+uniform float visitDetail;
 vec3 ramp(float n,float u) {return texture2D(visitRamps,vec2((.5+255.*clamp(u,0.,1.))/256.,(n+.5)/22.)).rgb;}
 float weight(float n,float u){return ramp(n,u).r;}
 vec3 ink(float q){return mix(ramp(7.,q),ramp(8.,q),visitValues[0]);}
@@ -349,6 +353,41 @@ vec3 unmap(vec3 c){
   c=clamp(c,vec3(.005),vec3(.972));
   vec3 a=1.-.983729*c,b=.0245786-.432951*c;
   return (.6/1.05)*(-b+sqrt(b*b+4.*a*(.238081*c+.000090537)))/(2.*a);
+}
+
+// The two tray exports share a die but measure height in opposite directions.
+// Work in scene light so a returning shell blends into the same seated finish.
+vec3 seatedLaminate(int part, float height, vec3 day, vec3 night){
+  // Physical rail coordinates stay continuous during a drag or a change of focus.
+  // Respect the baked haze both off the central rail and at the image margins.
+  vec2 d=visitShelf*vec2(.49,.067);
+  float margin=abs(visitScreen.y/visitScreen.w);
+  float nearRack=(1.-smoothstep(.035,1.,dot(d,d)))*(1.-smoothstep(.45,.78,margin));
+  float depth=visitCoord.y;
+  if(part==3 || part==4){
+    // Follow the rail's soft illumination rather than the opening's binary
+    // index highlight. The raised cassette owns the only amber insert.
+    float paper=mix(.33,.46,smoothstep(.54,.92,visitExposure.r));
+    day=mix(day,vec3(1.07,1.,.89)*paper*(part==3 ? 2.08 : 1.),nearRack);
+    night=mix(night,vec3(.047,.059,.056)*(part==3 ? 1.16 : 1.),nearRack);
+  }else if(part<=2 || part==6 || part==7 || part==8){
+    bool top=part==1 || part==7;
+    bool end=part==2 || part==8;
+    // Soft extinction down the face and behind the clear lip. Broad enough
+    // to survive subpixel motion on the thin, foreshortened top faces.
+    float back=smoothstep(.24,.98,depth);
+    float joint=smoothstep(.008,.15,1.-height);
+    float shade=top ? .16*back : end ? .17*back+.07*joint : .29*joint;
+    float shine=(1.-smoothstep(.04,.32,depth))*(top ? 1. : end ? .46 : 0.);
+    day*=1.-nearRack*shade*vec3(.93,.97,1.);
+    day+=nearRack*shine*vec3(.105,.102,.096);
+    night*=1.-nearRack*shade;
+    night+=nearRack*shine*vec3(.012,.014,.014);
+  }
+  // When the camera settles on the photograph, let only the stacked trays
+  // recede into the existing paper / smoke field, never the lifted print.
+  vec3 mist=mix(vec3(1.184,1.073,.997),vec3(.008,.013,.015),visitDark);
+  return mix(mix(day,night,visitDark),mist,.36*smoothstep(0.,1.,visitDetail));
 }
 `;
 const legacy = `
@@ -439,6 +478,7 @@ vec3 laminate(){
   air+=.14*(1.-a)*smoothstep(.41,.63,x)*(1.-smoothstep(.64,.86,x));
   vec3 light=mix(unmap(c),vec3(1.184,1.073,.997),clamp(air,0.,1.));
   vec3 smoke=vec3(.037,.049,.055)*(.24+1.34*c.g);
+  if(visitOpening<.5)return seatedLaminate(part,1.-z,light,smoke);
   if(part==3||part==4) smoke=mix(vec3(.239,.118,.047),vec3(.041,.05,.055),min(1.,air));
   return mix(light,mix(smoke,vec3(.84,.435,.12),lamp*.61),visitDark);
 }

@@ -129,7 +129,7 @@ export class VisitStock {
     return tex;
   }
 
-  draw(c: CanvasRenderingContext2D, index: number) {
+  draw(c: CanvasRenderingContext2D, text: string) {
     c.save();
     c.clearRect(0, 0, c.canvas.width, c.canvas.height);
     c.scale(c.canvas.width / 276.2, c.canvas.height / 118.54);
@@ -141,16 +141,15 @@ export class VisitStock {
     for (const layer of this.data.label) {
       const [, name, color] = layer;
       if (name === "Label / background") continue; // shader evaluates both paper lights
-      if (name === "NO.001" && index !== 0) {
+      if (name === "NO.001" && text !== "NO.001") {
         // The film only has X-001. Fit live file numbers into its type box.
-        const text = "NO." + String(index + 1).padStart(3, "0");
         c.save();
         c.font = '100px "Rhine Novecento Bold", MiSans';
         c.fillStyle = color;
         const m = c.measureText(text);
         c.translate(331.33, 298.79);
-        c.scale(117.1 / (m.actualBoundingBoxRight + m.actualBoundingBoxLeft),
-          28.49 / (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent));
+        c.scale(117.1 / Math.max(1, m.actualBoundingBoxRight + m.actualBoundingBoxLeft),
+          28.49 / Math.max(1, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent));
         c.fillText(text, m.actualBoundingBoxLeft, m.actualBoundingBoxAscent);
         c.restore();
       } else {

@@ -31,6 +31,12 @@ A 3D personal visual archive and Bilibili image hosting client for **macOS** and
 - **macOS Native Polish**:
   - Borderless Overlay titlebar, Apple-spec squircle app icon, native shortcuts (`Cmd+,`, `Cmd+O`, `Cmd+K`, `Cmd+W`), and automatic 3D GPU throttling when unfocused or behind modals.
 
+## 3D archive cases in v0.1.14
+
+An amber tab marks the selected case. Its spine label keeps the same ID when you reorder an album. Open a photo to watch the frosted cover clear from top to bottom. Portraits and panoramas fit inside the frame without cropping.
+
+![A photo under the clear cover in light mode](docs/cassette-v0.1.14.png)
+
 ## Gamepad navigation and gallery controls
 
 With a standard-mapped controller, press X / □ to open the catalog or Y / △ for favorites. Use the shoulder buttons to switch categories and the triggers to change thumbnail size. Press X / □ in the catalog to filter by color and tag. Select a color in the detail view to copy its hex value.

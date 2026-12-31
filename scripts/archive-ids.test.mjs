@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   carryFavorites,
   idAllocator,
+  printedNumber,
   repairDuplicateIds,
 } from "../src/archive-ids.ts";
 
@@ -28,4 +29,11 @@ test("preserve nonstandard IDs and do not wrap at three digits", () => {
   const rows = [{ id: "custom" }, { id: "custom" }, { id: "X-999" }];
   assert.deepEqual(repairDuplicateIds(rows), [["custom", "X-1000"]]);
   assert.deepEqual(repairDuplicateIds(rows), []);
+});
+
+test("physical labels follow file IDs even in a reordered album", () => {
+  assert.deepEqual(
+    ["X-1001", "X-017", "legacy-03", "X-7", "X-001"].map(printedNumber),
+    ["NO.1001", "NO.017", "legacy-03", "X-7", "NO.001"],
+  );
 });

@@ -34,3 +34,9 @@ export function carryFavorites(saved: Set<string>, repairs: IdRepair[]) {
     if (saved.has(previous)) saved.add(replacement);
   }
 }
+
+// Keep the printed NO. prefix for standard archive numbers. Imported IDs
+// retain their exact spelling, even after a change of album order.
+export function printedNumber(id: string) {
+  return /^X-\d{3,}$/.test(id) ? "NO." + id.slice(2) : id;
+}

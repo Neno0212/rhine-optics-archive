@@ -103,7 +103,14 @@
 [data-layout="portrait"] .object-caption > div { display: none; }
 [data-layout="portrait"] .object-caption > span { font-size: 15px; }
 [data-layout="portrait"] .viewer-open { margin: 0; border: 0; }
-[data-layout="portrait"] .archive-atmosphere::after { background: linear-gradient(180deg, transparent 28%, rgba(var(--theme-paper-rgb),.2) 39%, rgba(var(--theme-paper-rgb),.96) 51%, var(--theme-paper) 60%); }
+/* Keep the photo clear until the caption above the 54% document split. */
+[data-layout="portrait"] .archive-atmosphere { --header-fade-shift: 22%; }
+[data-layout="portrait"] .archive-atmosphere::after {
+  background: linear-gradient(180deg,
+    transparent max(43%, calc(53% - 64px)),
+    rgba(var(--theme-paper-rgb), .92) calc(54% - 18px),
+    var(--theme-paper) 56%);
+}
 [data-layout="portrait"] .archive-atmosphere::before { background: linear-gradient(180deg, rgba(var(--theme-paper-rgb),.35), transparent 25%, transparent 46%, rgba(var(--theme-paper-rgb),.8) 65%, var(--theme-paper) 82%); }
 
 /* Dialogs remain inside the visual viewport when a software keyboard opens. */

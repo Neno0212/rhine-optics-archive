@@ -1,42 +1,79 @@
 import * as THREE from "three";
 import type { PhotoRecord } from "./album-types";
 import { resolveRenderableImageUrl } from "./album-bridge";
+import {
+  fitPhoto,
+  PHOTO_WINDOW,
+  printHeight,
+  printWidth,
+} from "./photo-window";
 
-/**
- * Renders the currently selected PhotoRecord as an archival optical plate
- * mounted inside the 3D acrylic cassette behind Frosted_Polymer.
- * Because the plate is opaque, Three.js's screen-space transmission naturally
- * blurs and refracts the photo through the physical frosted glass lid!
- */
+// Three's refraction pass samples the opaque queue only. The paper must be
+// behind the front slab (z = .174–.206), not a transparent overlay.
+function mountPhoto(texture: THREE.CanvasTexture) {
+  const { x, y, z, width, height } = PHOTO_WINDOW;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }),
+  );
+  mesh.position.set(x, y, z);
+  mesh.userData.surface = "Photo_Plate";
+  mesh.userData.assemblyPart = "optical-core";
+  mesh.renderOrder = 30;
+  return mesh;
+}
+
+// A canvas stays mutable while the user browses. Copies must retain
+// the print from their own selection, including the label and spine.
+export function snapshotPrint(original: THREE.CanvasTexture) {
+  const source = original.image as HTMLCanvasElement;
+  const canvas = document.createElement("canvas");
+  canvas.width = source.width;
+  canvas.height = source.height;
+  canvas.getContext("2d")!.drawImage(source, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = original.colorSpace;
+  texture.anisotropy = original.anisotropy;
+  return texture;
+}
+
+function blankPrint(anisotropy: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = printWidth;
+  canvas.height = printHeight;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  return texture;
+}
+
 export class PhotoPlate {
-  readonly canvas = document.createElement("canvas");
-  readonly texture: THREE.CanvasTexture;
-  readonly mesh: THREE.Mesh;
+  readonly mesh: ReturnType<typeof mountPhoto>;
   private renderToken = 0;
+  private currentSource?: string;
+  private ready?: Promise<void>;
 
   constructor(maxAnisotropy: number) {
-    this.canvas.width = 1600;
-    this.canvas.height = 1120;
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = Math.min(8, maxAnisotropy);
-
-    // Recessed archival photo window seated at z=0.214 (just beneath the z=0.22 NO.001 paper label)
-    // Leaves the physical 3D acrylic bezel, corner titanium fasteners, and top-left label completely unobstructed.
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.texture,
-      toneMapped: false,
-      transparent: true,
-      opacity: 0.96,
-      depthWrite: true,
-    });
-    const geom = new THREE.PlaneGeometry(4.06, 2.74);
-    this.mesh = new THREE.Mesh(geom, mat);
-    this.mesh.position.set(0.06, 1.62, 0.214);
-    this.mesh.userData.surface = "Photo_Plate";
-    this.mesh.userData.assemblyPart = "optical-core";
-    this.mesh.renderOrder = 30;
+    this.mesh = mountPhoto(blankPrint(Math.min(8, maxAnisotropy)));
     this.drawPlaceholder("RHINE OPTICS", "LOADING SPECIMEN");
+  }
+
+  get texture() {
+    return this.mesh.material.map as THREE.CanvasTexture;
+  }
+
+  get canvas() {
+    return this.texture.image as HTMLCanvasElement;
+  }
+
+  // Hand the existing GPU texture to the returning box. Only the new file
+  // needs a fresh canvas, avoiding a full-size copy and re-upload per step.
+  takePrint() {
+    const texture = this.texture;
+    this.cancelPending();
+    this.mesh.material.map = blankPrint(texture.anisotropy);
+    this.currentSource = undefined;
+    return texture;
   }
 
   private drawPlaceholder(title: string, sub: string) {
@@ -52,16 +89,32 @@ export class PhotoPlate {
     c.font = '600 34px "MiSans", -apple-system, sans-serif';
     c.fillText(title, 76, H - 128);
     c.fillStyle = "#626B60";
-    c.font = '22px monospace';
+    c.font = "22px monospace";
     c.fillText(sub, 76, H - 84);
     this.texture.needsUpdate = true;
   }
 
-  async update(record: PhotoRecord) {
+  update(record: PhotoRecord) {
+    this.ready = this.render(record);
+    return this.ready;
+  }
+
+  private async render(record: PhotoRecord) {
     const token = ++this.renderToken;
-    const renderUrl = await resolveRenderableImageUrl(record.source).catch(() => "");
+    if (record.source !== this.currentSource) {
+      this.currentSource = record.source;
+      // Never show another record's image under the newly selected ID.
+      this.drawPlaceholder(record.id, "LOADING IMAGE");
+    }
+    const renderUrl = await resolveRenderableImageUrl(record.source).catch(
+      () => "",
+    );
     if (token !== this.renderToken) return;
 
+    if (!renderUrl) {
+      this.drawPlaceholder(record.id, "IMAGE UNAVAILABLE");
+      return;
+    }
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.referrerPolicy = "no-referrer";
@@ -71,6 +124,10 @@ export class PhotoPlate {
       img.src = renderUrl;
     });
     if (token !== this.renderToken) return;
+    if (!loaded || !img.naturalWidth || !img.naturalHeight) {
+      this.drawPlaceholder(record.id, "IMAGE UNAVAILABLE");
+      return;
+    }
 
     const c = this.canvas.getContext("2d")!;
     const W = this.canvas.width;
@@ -85,63 +142,33 @@ export class PhotoPlate {
     c.lineWidth = 2;
     c.strokeRect(32, 32, W - 64, H - 64);
 
-    // Photo window: leaves generous top-left clearance for the physical NO.001 label
-    const padL = 72;
-    const padT = 82;
-    const padR = 72;
-    const padB = 110;
-    const boxW = W - padL - padR;
-    const boxH = H - padT - padB;
-
-    c.save();
-    c.beginPath();
-    c.rect(padL, padT, boxW, boxH);
-    c.clip();
-
-    if (loaded && img.naturalWidth > 0 && img.naturalHeight > 0) {
-      const ir = img.naturalWidth / img.naturalHeight;
-      const br = boxW / boxH;
-      let dw = boxW;
-      let dh = boxH;
-      let dx = padL;
-      let dy = padT;
-      if (ir > br) {
-        dh = boxH;
-        dw = dh * ir;
-        dx = padL - (dw - boxW) / 2;
-      } else {
-        dw = boxW;
-        dh = dw / ir;
-        dy = padT - (dh - boxH) / 2;
-      }
-      c.drawImage(img, dx, dy, dw, dh);
-    } else {
-      c.fillStyle = "#DDD9CE";
-      c.fillRect(padL, padT, boxW, boxH);
-      c.fillStyle = "#626B60";
-      c.font = "28px monospace";
-      c.fillText("IMAGE UNAVAILABLE", padL + 40, padT + boxH / 2);
-    }
-    c.restore();
-
-    // Crisp hairline border around photo print
+    // Leave a paper mat around the complete image, including portrait
+    // prints. The cassette and its physical label stay in the same place.
+    const fit = fitPhoto(img.naturalWidth, img.naturalHeight);
+    c.drawImage(img, fit.x, fit.y, fit.width, fit.height);
     c.strokeStyle = "rgba(34, 42, 37, 0.22)";
     c.lineWidth = 2;
-    c.strokeRect(padL, padT, boxW, boxH);
+    c.strokeRect(fit.x, fit.y, fit.width, fit.height);
 
+    const padL = 64;
+    const padR = 64;
     // Bottom archival caption strip (Rhine Lab precision typography)
     c.fillStyle = "#D5A348";
     c.fillRect(padL, H - 72, 10, 26);
 
+    c.fillStyle = "#626B60";
+    c.font = "22px ui-monospace, SFMono-Regular, monospace";
+    const meta = `${record.id} · ${record.width}×${record.height} · ${record.format}`;
+    const tw = Math.min(c.measureText(meta).width, W * 0.44);
+    c.fillText(meta, W - padR - tw, H - 51, tw);
     c.fillStyle = "#222A25";
     c.font = '600 28px "MiSans", -apple-system, sans-serif';
-    c.fillText(record.title.slice(0, 32), padL + 24, H - 50);
-
-    c.fillStyle = "#626B60";
-    c.font = '22px ui-monospace, SFMono-Regular, monospace';
-    const meta = `${record.id} · ${record.width}×${record.height} · ${record.format}`;
-    const tw = c.measureText(meta).width;
-    c.fillText(meta, W - padR - tw, H - 51);
+    c.fillText(
+      Array.from(record.title).slice(0, 32).join(""),
+      padL + 24,
+      H - 50,
+      W - padL - padR - tw - 56,
+    );
 
     // Tiny corner registration crosses
     c.strokeStyle = "rgba(34, 42, 37, 0.36)";
@@ -162,43 +189,38 @@ export class PhotoPlate {
     this.texture.needsUpdate = true;
   }
 
-  createAssemblyClone(maxAnisotropy: number): {
-    mesh: THREE.Mesh;
-    dispose: () => void;
-  } {
-    const cloneCanvas = document.createElement("canvas");
-    cloneCanvas.width = this.canvas.width;
-    cloneCanvas.height = this.canvas.height;
-    cloneCanvas.getContext("2d")!.drawImage(this.canvas, 0, 0);
-    const tex = new THREE.CanvasTexture(cloneCanvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, maxAnisotropy);
-    const mat = new THREE.MeshBasicMaterial({
-      map: tex,
-      toneMapped: false,
-      transparent: true,
-      opacity: 0.96,
-      depthWrite: true,
+  createAssemblyClone() {
+    const texture = snapshotPrint(this.texture);
+    const mesh = mountPhoto(texture);
+    // Opening 360° while a large file decodes should not freeze its placeholder.
+    const token = this.renderToken;
+    const version = this.texture.version;
+    let active = true;
+    this.ready?.then(() => {
+      if (
+        !active ||
+        token !== this.renderToken ||
+        version === this.texture.version
+      )
+        return;
+      const canvas = texture.image as HTMLCanvasElement;
+      canvas.getContext("2d")!.drawImage(this.canvas, 0, 0);
+      texture.needsUpdate = true;
     });
-    const geom = new THREE.PlaneGeometry(4.06, 2.74);
-    const mesh = new THREE.Mesh(geom, mat);
-    mesh.position.set(0.06, 1.62, 0.214);
-    mesh.userData.surface = "Photo_Plate";
-    mesh.userData.assemblyPart = "optical-core";
-    mesh.renderOrder = 30;
     return {
       mesh,
       dispose: () => {
-        geom.dispose();
-        mat.dispose();
-        tex.dispose();
+        active = false;
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+        texture.dispose();
       },
     };
   }
 
-  dispose() {
-    this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-    this.texture.dispose();
+  // The owning scene disposes the mesh and its texture with the other parts.
+  cancelPending() {
+    ++this.renderToken;
+    this.ready = undefined;
   }
 }

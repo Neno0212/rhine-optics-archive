@@ -11,9 +11,13 @@
 
 > **开源致敬（MIT License）**：本项目的三维物理渲染引擎、透明磨砂亚克力档案盒模型（`.glb`）、工作室光照与同步解密动效基于 [LBEILC/RhineLabUI](https://github.com/LBEILC/RhineLabUI)（MIT）深度改造，UI 纸色规范与相册交互参考 [Rhine-Music-Database](https://github.com/Rhine-Music-Database/Rhine-Music-Database)（MIT）。完整版权与许可声明见 [LICENSE](LICENSE) 与 [NOTICE.md](NOTICE.md)。
 
-## v0.1.13 功能与升级说明
+## v0.1.14 功能与升级说明
 
-**档案主屏**　统一设置、导出和相册图标的尺寸，调整标题与图像参数的层级。底部最多显示五个照片刻度，随当前照片移动。[查看本版变化与截图](docs/releases/v0.1.13.md)。
+**3D 档案盒**　琥珀色角标标出当前档案，盒脊纸签显示档案编号。打开详情，磨砂盖板从上往下变得清透，竖幅和宽幅照片都能完整显示。连续换片时，邻盒的起伏会逐渐收住。[查看本版变化与截图](docs/releases/v0.1.14.md)。
+
+![浅色模式下的档案盒与内置示例照片](docs/cassette-v0.1.14.png)
+
+**档案主屏**　底部最多显示五个照片刻度，随当前照片移动。按 ↑ / ↓ 换照片，按 ← / → 换相册，按 Enter 打开详情，按 Esc 归档。
 
 **手柄浏览**　支持标准映射的 Xbox 和 PlayStation 手柄。在相册中，肩键切换分类，扳机键调整缩略图大小。肩键切上角，扳机键切下角，左右对称。查看[按键表](#手柄浏览)。
 

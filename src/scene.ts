@@ -26,7 +26,10 @@ import { CardAppearance } from "./appearance";
 import { configureInternalOptics } from "./internal-optics";
 import { DecryptionController } from "./decryption";
 import { fileAtSlot, fileLocation, records } from "./data";
-import { PhotoPlate } from "./photo-plate";
+import { PhotoPlate, snapshotPrint } from "./photo-plate";
+import { CASSETTE_RADIUS } from "./photo-window";
+import { spineLabel } from "./spine-label";
+import { printedNumber } from "./archive-ids";
 import {
   cellKey,
   sameCell,
@@ -49,9 +52,12 @@ import {
   archiveWave,
   extraction,
   baselineSelectionWave,
+  fileRipple,
+  mixRipples,
+  type Ripple,
   rippleEnvelope,
   settlingWave,
-  damp,
+  track,
   columnStrength,
   idleWave,
   cinematicField,
@@ -86,7 +92,7 @@ export class ArchiveScene {
     this.cancelPointer();
     disposeThreeTree(this.scene);
     this.appearance.disposeSources();
-    this.photoPlate?.dispose();
+    this.photoPlate?.cancelPending();
     this.visit?.dispose();
     this.model.clear();
     this.outgoing = [];
@@ -149,7 +155,7 @@ export class ArchiveScene {
   }
   relayPulse(key: string) {
     const cell = this.relayPoints.get(key)?.cell;
-    if (cell && !this.reduced) this.emitPulse(cell);
+    if (cell && !this.reduced) this.emitPulse(cell, true);
   }
   projectRelay(key: string) {
     const item = this.relayPoints.get(key);
@@ -218,6 +224,7 @@ export class ArchiveScene {
   private lastInteraction = 0;
   private scanTime = 29.1;
   private scanBlend = 0;
+  private filmCameraOffset = 0;
   private cameraAim = new THREE.Vector3();
   private outgoing: {
     group: THREE.Group;
@@ -227,7 +234,7 @@ export class ArchiveScene {
     returnY: number | null;
     clarity: number;
   }[] = [];
-  private pulses: { row: number; lane: number; time: number }[] = [];
+  private pulses: Ripple[] = [];
   private pendingPulse: ArchiveCell | null = null;
   private selectedSlot = 76;
   private detail = 0;
@@ -256,6 +263,7 @@ export class ArchiveScene {
   private labelTexture?: THREE.CanvasTexture;
   private labelMark = new Image();
   private photoPlate?: PhotoPlate;
+  private spine?: ReturnType<typeof spineLabel>;
   private selectedRecordIndex = 0;
   private motion: MotionPreferences = fullMotion();
   private quality = normalizeQuality(undefined);
@@ -269,7 +277,7 @@ export class ArchiveScene {
   onNavigate?: (axis: "row" | "lane", direction: number) => void;
   constructor(
     private container: HTMLElement,
-    private readonly selectionPulse = baselineSelectionWave,
+    private readonly selectionPulse = fileRipple,
     private readonly deferSelectionPulse = false,
     private readonly lightingLook: LightingLook = "baseline",
   ) {
@@ -547,6 +555,8 @@ export class ArchiveScene {
       this.renderer.capabilities.getMaxAnisotropy(),
     );
     this.model.add(this.photoPlate.mesh);
+    this.spine = spineLabel(this.photoPlate.texture.anisotropy);
+    this.model.add(this.spine.mesh);
     this.labelCanvas.width = 1024;
     this.labelCanvas.height = 440;
     this.labelTexture = new THREE.CanvasTexture(this.labelCanvas);
@@ -567,7 +577,6 @@ export class ArchiveScene {
     this.model.add(label);
     this.appearance.prepare(this.model);
     this.appearance.apply(this.model, 0);
-    this.drawLabel(0);
     this.refreshSelectedPhoto(0);
     this.scene.add(this.model);
     this.model.position.copy(this.cellPosition(poolCell(this.selectedSlot)));
@@ -608,23 +617,19 @@ export class ArchiveScene {
     });
     const reels = this.visit?.rotors?.attach(model, true) ?? [];
     meshes.push(...reels);
-    const photoClone = this.photoPlate?.createAssemblyClone(
-      this.renderer.capabilities.getMaxAnisotropy(),
-    );
+    const photoClone = this.photoPlate?.createAssemblyClone();
     if (photoClone) {
       model.add(photoClone.mesh);
     }
+    const spine = spineLabel(this.renderer.capabilities.getMaxAnisotropy());
+    spine.draw(records[this.selectedRecordIndex]?.id ?? records[0]?.id ?? "");
+    model.add(spine.mesh);
+    meshes.push(spine.mesh);
     this.appearance.prepare(model);
     this.appearance.apply(model, 1);
     this.appearance.setClarity(model, this.modelClarity());
     this.appearance.setTheme(model, this.themeAmount);
-    const canvas = document.createElement("canvas");
-    canvas.width = this.labelCanvas.width;
-    canvas.height = this.labelCanvas.height;
-    canvas.getContext("2d")!.drawImage(this.labelCanvas, 0, 0);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const texture = snapshotPrint(this.labelTexture!);
     const label = new THREE.Mesh(
       new THREE.PlaneGeometry(0.99, 0.46),
       new THREE.MeshBasicMaterial({
@@ -651,6 +656,7 @@ export class ArchiveScene {
           mesh.geometry.dispose();
           (mesh.material as THREE.Material).dispose();
         }
+        spine.texture.dispose();
         photoClone?.dispose();
         texture.dispose();
       },
@@ -665,6 +671,7 @@ export class ArchiveScene {
     if (mode !== "archive") this.pendingPulse = null;
     this.looping = mode !== "hidden";
     if (!this.looping) {
+      this.pulses = [];
       const canonical = fileLocation(fileAtSlot(this.selectedSlot));
       this.selectedCell = { lane: canonical.lane, row: canonical.row };
       this.coordinateOrigin = { lane: 0, row: 0 };
@@ -680,7 +687,9 @@ export class ArchiveScene {
     this.dragging = false;
     if (mode !== "detail") {
       this.targetRotation = 0;
-      if (this.rotation !== 0) this.returnY = this.model.position.y;
+      // Refrost the exposed print before it descends between adjacent files.
+      if (this.rotation !== 0 || this.modelClarity() > 0.4)
+        this.returnY = this.model.position.y;
     } else this.returnY = null;
   }
   // Legacy review pages use the old whole-scene toggle.
@@ -693,7 +702,10 @@ export class ArchiveScene {
       this.rail.velocity = 0;
     }
     if (!value.pointerParallax) this.pointer.set(0, 0);
-    if (!value.selectionWave) this.pulses = [];
+    if (!value.selectionWave) {
+      this.pulses = [];
+      this.pendingPulse = null;
+    }
     if (!value.idleWave) this.idleGain = 0;
     this.motion = { ...value };
     if (!value.modelDecryption) {
@@ -801,41 +813,20 @@ export class ArchiveScene {
       ? selectionCell(index, this.selectedCell, navigation)
       : { lane: canonical.lane, row: canonical.row };
     const changed = !sameCell(cell, this.selectedCell);
-    if (this.looping && changed && this.loaded && this.lift.value > 0.0001) {
+    if (this.looping && changed && this.loaded && this.motion.detailTransition && this.lift.value > 0.0001) {
       const group = this.model.clone(true);
-      const clonedPhoto = group.children.find(
-        (child) => child.userData.surface === "Photo_Plate",
-      ) as THREE.Mesh | undefined;
-      if (clonedPhoto && this.photoPlate) {
-        const snap = document.createElement("canvas");
-        snap.width = this.photoPlate.canvas.width;
-        snap.height = this.photoPlate.canvas.height;
-        snap.getContext("2d")!.drawImage(this.photoPlate.canvas, 0, 0);
-        const snapTex = new THREE.CanvasTexture(snap);
-        snapTex.colorSpace = THREE.SRGBColorSpace;
-        clonedPhoto.material = new THREE.MeshBasicMaterial({
-          map: snapTex,
-          toneMapped: false,
-          depthWrite: true,
-        });
-        clonedPhoto.userData.surface = "";
+      // Mesh.clone shares materials. Detach the three live canvas maps
+      // before preparing the returning copy's per-file shader uniforms.
+      for (const mesh of group.children) {
+        if (!(mesh instanceof THREE.Mesh) ||
+            !(mesh.material.map instanceof THREE.CanvasTexture)) continue;
+        const material = mesh.material.clone();
+        material.map = this.photoPlate && mesh.material.map === this.photoPlate.texture
+          ? this.photoPlate.takePrint()
+          : snapshotPrint(mesh.material.map);
+        mesh.material = material;
+        mesh.userData.snapshot = true;
       }
-      const label = group.children[group.children.length - 1] as THREE.Mesh;
-      const canvas = document.createElement("canvas");
-      canvas.width = 1024;
-      canvas.height = 440;
-      canvas.getContext("2d")!.drawImage(this.labelCanvas, 0, 0);
-      const map = new THREE.CanvasTexture(canvas);
-      map.colorSpace = THREE.SRGBColorSpace;
-      label.material = new THREE.MeshBasicMaterial({
-        map,
-        toneMapped: false,
-        transparent: true,
-        depthWrite: false,
-      });
-      // Clone carries the selected label material by reference. Replace it
-      // before installing appearance shaders, so theme hooks are not appended
-      // to the original label a second time on every selection.
       this.appearance.prepare(group);
       this.appearance.apply(group, ease(this.lift.value / 0.4));
       this.appearance.setClarity(group, this.modelClarity());
@@ -845,7 +836,7 @@ export class ArchiveScene {
         slot: this.selectedSlot,
         cell: { ...this.selectedCell },
         lift: { ...this.lift },
-        returnY: group.rotation.y !== 0 ? group.position.y : null,
+        returnY: this.returnY ?? (group.rotation.y !== 0 ? group.position.y : null),
         clarity: this.modelClarity(),
       });
       this.lift.value = 0;
@@ -869,31 +860,37 @@ export class ArchiveScene {
       this.appearance.dispose(o.group);
       this.outgoing.splice(returning, 1);
     }
-    if (this.deferSelectionPulse) {
-      this.pendingPulse = this.looping ? { ...cell } : null;
-    } else this.emitPulse(cell);
+    if (this.looping && changed && this.motion.selectionWave) {
+      if (this.deferSelectionPulse) this.pendingPulse = { ...cell };
+      else this.emitPulse(cell);
+    }
     this.targetRotation = 0;
     this.selectedRecordIndex = index;
-    this.drawLabel(index);
     this.refreshSelectedPhoto(index);
   }
   refreshSelectedPhoto(index = this.selectedRecordIndex) {
     this.selectedRecordIndex = index;
     const record = records[index] ?? records[0];
     if (!record || !this.photoPlate) return;
+    this.drawLabel(record.id);
     this.photoPlate.update(record).then(() => {
       this.renderState.invalidate();
     });
   }
-  private emitPulse(cell: ArchiveCell) {
-    this.pulses.push({ ...cell, time: this.clock });
-    this.pulses = this.pulses.slice(-6);
+  private emitPulse(cell: ArchiveCell, relay = false) {
+    // A single wheel or drag event can cross several slots before the next frame.
+    const last = this.pulses.at(-1);
+    if (!relay && last?.time === this.clock && !last.relay) this.pulses.pop();
+    this.pulses.push({ ...cell, time: this.clock, relay, weight: 1 });
+    if (relay) this.pulses = this.pulses.slice(-6);
   }
-  private drawLabel(index: number) {
+  private drawLabel(id: string) {
     if (!this.labelTexture) return;
+    const number = printedNumber(id);
+    this.spine?.draw(id);
     const c = this.labelCanvas.getContext("2d")!;
     if (this.visit?.stock) {
-      this.visit.stock.draw(c, index);
+      this.visit.stock.draw(c, number);
       this.labelTexture.needsUpdate = true;
       return;
     }
@@ -909,7 +906,7 @@ export class ArchiveScene {
     c.fillText("INTERNAL DATABASE", 25, 174);
     c.fillStyle = "#171713";
     c.font = this.filmCue ? '118px "Rhine Novecento DemiBold", MiSans' : "bold 130px MiSans";
-    c.fillText("NO." + String(index + 1).padStart(3, "0"), 22, 360);
+    c.fillText(number, 22, 360, 730);
     c.fillRect(782, 32, 221, 39);
     c.fillStyle = "#eee9de";
     c.font = "24px MiSans";
@@ -1343,8 +1340,8 @@ export class ArchiveScene {
       (this.scene.fog as THREE.Fog).color.copy(bg);
       this.scene.getObjectByName("archive-floor")!.visible = !cinematic;
     }
-    const blend = 1 - Math.exp(-dt * (this.motion.selectionTransition ? 2.8 : 35));
-    const detailBlend = 1 - Math.exp(-dt * (this.motion.detailTransition ? 2.8 : 35));
+    const blend = this.motion.selectionTransition ? 1 - Math.exp(-dt * 2.8) : 1;
+    const detailBlend = this.motion.detailTransition ? 1 - Math.exp(-dt * 6.8) : 1;
     this.reveal = cinematic
       ? cinematic.reveal
       : THREE.MathUtils.lerp(this.reveal, this.targetReveal, blend);
@@ -1365,6 +1362,13 @@ export class ArchiveScene {
       this.scanTime = shot;
       this.scanBlend = 1;
     } else {
+      if (this.filmCameraOffset !== 0) {
+        // The film uses absolute lanes. The first interactive frame recenters
+        // the rack, so translate both ends of the camera by the same amount.
+        this.camera.position.x -= this.filmCameraOffset;
+        this.cameraAim.x -= this.filmCameraOffset;
+        this.filmCameraOffset = 0;
+      }
       this.scanTime += dt;
       this.scanBlend *= Math.exp(-dt * 3);
     }
@@ -1383,7 +1387,7 @@ export class ArchiveScene {
     const hoverKey = !cinematic && this.hoverCell ? cellKey(this.hoverCell) : null;
     if (hoverKey && !this.hoverLifts.has(hoverKey)) this.hoverLifts.set(hoverKey, 0);
     for (const [key, value] of this.hoverLifts) {
-      const target = key === hoverKey ? 0.28 : 0;
+      const target = key === hoverKey ? 0.09 : 0;
       const next = cinematic ? 0 : !this.motion.selectionTransition ? target : THREE.MathUtils.lerp(value, target, 1 - Math.exp(-dt * 14));
       if (target === 0 && next < 0.0001) this.hoverLifts.delete(key);
       else this.hoverLifts.set(key, next);
@@ -1392,12 +1396,13 @@ export class ArchiveScene {
     const chosen = this.cellPosition(this.selectedCell);
     const selectedRow = this.selectedCell.row;
     const selectedLane = this.selectedCell.lane;
-    damp(this.shoulder, selectedRow, this.motion.selectionTransition ? 5 : 35, dt);
-    damp(this.laneFocus, selectedLane, this.motion.selectionTransition ? 4 : 35, dt);
+    const animateRail = this.motion.selectionTransition;
+    track(this.shoulder, selectedRow, 13, dt, animateRail);
+    track(this.laneFocus, selectedLane, 10, dt, animateRail);
     // A held or freely coasting plane owns both tracks; selection cannot pull it.
     if (!this.holdingArchive && !momentum) {
-      damp(this.columnCamera, chosen.x, this.motion.selectionTransition ? 3.7 : 35, dt);
-      damp(this.rail, cinematic ? 0 : -2.17 - chosen.z, this.motion.selectionTransition ? 3.7 : 35, dt);
+      track(this.columnCamera, chosen.x, 9.5, dt, animateRail);
+      track(this.rail, -2.17 - chosen.z, 12, dt, animateRail);
     }
     if (momentum) {
       this.columnCamera.value = this.trackPosition("lane", momentum.motion.lane.value);
@@ -1419,13 +1424,14 @@ export class ArchiveScene {
       this.shoulder.value = selectedRow;
       this.laneFocus.value = selectedLane;
       this.laneFocus.velocity = 0;
+      this.filmCameraOffset = chosen.x;
       this.columnCamera.value = chosen.x;
       this.columnCamera.velocity = 0;
     }
     // Keep the illuminated set near the origin. Lateral navigation is a track
     // movement of the whole array, just like the existing front/back rail.
     const trackX = cinematic ? 0 : this.columnCamera.value;
-    this.pulses = this.pulses.filter((p) => time - p.time < 3.2);
+    mixRipples(this.pulses, time);
     const aligningCopy = this.outgoing.some((o) => o.returnY !== null);
     const idle =
       !cinematic &&
@@ -1508,9 +1514,10 @@ export class ArchiveScene {
         for (const p of this.pulses) {
           const distance = Math.hypot(row - p.row, (lane - p.lane) * 2.2);
           const age = time - p.time;
-          ripple +=
-            this.selectionPulse(distance, age) *
-            (this.deferSelectionPulse ? rippleEnvelope(distance, age) : 1);
+          ripple += p.relay
+            ? baselineSelectionWave(distance, age)
+            : p.weight * this.selectionPulse(distance, age) *
+              (this.deferSelectionPulse ? rippleEnvelope(distance, age) : 1);
         }
         pulseHeight = THREE.MathUtils.clamp(ripple, -0.6, 0.6) * this.pulseGain;
       }
@@ -1533,33 +1540,25 @@ export class ArchiveScene {
       return value;
     };
     const selectedBase = chosen.y + field(selectedRow, selectedLane);
+    const animateDetail = this.motion.detailTransition;
     if (!cinematic) {
-      if (this.returnY !== null && this.rotation !== 0) {
+      if (this.returnY !== null && animateDetail && (this.rotation !== 0 || this.modelClarity() > 0.4)) {
         this.lift.value = this.returnY - selectedBase;
         this.lift.velocity = 0;
       } else {
         this.returnY = null;
-        damp(
-          this.lift,
-          this.targetDetail
-            ? INSPECTION_LIFT
-            : this.outgoing.some(
-                  (o) =>
-                    o.returnY !== null &&
-                    o.cell.lane === selectedLane &&
-                    Math.abs(o.cell.row - selectedRow) < 5,
-                )
-              ? 0
-              : 0.4 * this.targetReveal * (1 - this.flatMix),
-          !this.motion.detailTransition
-            ? 35
-            : this.deferSelectionPulse &&
-                !this.targetDetail &&
-                this.lift.value < 0.4
-              ? 7.6
-              : 4.2,
-          dt,
+        const blocked = animateDetail && this.outgoing.some(
+          (o) => o.group.rotation.y !== 0 &&
+            o.cell.lane === selectedLane && Math.abs(o.cell.row - selectedRow) < 5,
         );
+        // An immediate confirm after navigation can find the slot off-axis.
+        // Finish the short preview stroke while the rack travels under the lens.
+        const aligned = Math.abs(chosen.x - this.columnCamera.value) < COLUMN_SPACING * 0.25 &&
+          Math.abs(chosen.z + this.rail.value + 2.17) < ROW_SPACING * 0.5;
+        const preview = 0.4 * this.targetReveal * (1 - this.flatMix);
+        const target = blocked ? 0 : this.targetDetail && aligned ? INSPECTION_LIFT : preview;
+        const fullStroke = target === INSPECTION_LIFT || this.lift.value > 0.401;
+        track(this.lift, target, fullStroke ? 7 : 13.5, dt, animateDetail);
       }
     }
     const cameraTarget = this.targetDetail
@@ -1567,13 +1566,14 @@ export class ArchiveScene {
       : this.returnY !== null
         ? this.detail
         : ease((this.lift.value - 0.4) / (INSPECTION_LIFT - 0.4));
+    const wasDetail = this.detail > 0.01;
     this.detail = cinematic
       ? cinematic.zoom
       : THREE.MathUtils.lerp(this.detail, cameraTarget, detailBlend);
     const detail = this.detail;
     // Keep the physical decryption timeline alive even when its model visuals
     // are disabled; the document mask uses the same timeline independently.
-    this.decryption.update(dt, detail > .78 && this.lift.value > 3.3, false,
+    this.decryption.update(dt, detail > .95 && this.lift.value > 3.92, false,
       cinematic ? shot + 5 : undefined);
     this.appearance.apply(this.model, ease(this.lift.value / 0.4), !cinematic && this.lift.value <= .401);
     this.appearance.setClarity(this.model, this.modelClarity());
@@ -1588,19 +1588,25 @@ export class ArchiveScene {
       const p = this.cellPosition(o.cell);
       const baseY = p.y + field(o.cell.row, o.cell.lane);
       o.group.rotation.y = returnStep(o.group.rotation.y, dt, !this.motion.detailTransition);
-      if (o.returnY !== null) {
+      if (o.returnY !== null && animateDetail && (o.group.rotation.y !== 0 || o.clarity > 0.4)) {
         o.lift.value = o.returnY - baseY;
         o.lift.velocity = 0;
-        if (o.group.rotation.y === 0) o.returnY = null;
-      } else damp(o.lift, 0, this.motion.detailTransition ? 4.5 : 35, dt);
+      } else {
+        o.returnY = null;
+        track(o.lift, 0, o.lift.value > 0.401 ? 8 : 15, dt, animateDetail);
+      }
       o.group.position.set(
         p.x - trackX,
         baseY + o.lift.value + hoverLift(o.cell) - this.presentationDrop(o.cell),
         p.z + entryZ + this.rail.value,
       );
       const quality = ease(o.lift.value / 0.4);
-      this.appearance.apply(o.group, quality);
-      this.appearance.setTheme(o.group, this.theme.sample(o.cell, time), indexDim(o.lift.value));
+      this.appearance.apply(o.group, quality, o.lift.value <= .401);
+      this.appearance.setTheme(
+        o.group,
+        this.theme.sample(o.cell, time),
+        this.visit?.stock?.hero ? 1 : indexDim(o.lift.value),
+      );
       o.clarity = this.motion.modelDecryption ? o.clarity * Math.exp(-dt * 9) : 0;
       this.appearance.setClarity(o.group, o.clarity);
       const { row, lane } = o.cell;
@@ -1794,19 +1800,29 @@ export class ArchiveScene {
         .normalize();
       const width = this.container.clientWidth, height = this.container.clientHeight;
       const pixelScale = height / framing.span;
+      const shelfY = -4.6 + settlingWave(0, 26.56) + 0.4;
       if (framing.portrait) {
         // Keep the preview camera independent of the live lift, wave and rail.
         // Following model.position here would visually cancel those motions.
-        const previewAim = new THREE.Vector3(0, -4.6 + settlingWave(0, 26.56) + 0.4 + 1.85, -2.17);
+        const previewAim = new THREE.Vector3(0, shelfY + 1.85, -2.17);
         previewAim.addScaledVector(up, (framing.previewY - 0.5) * height / pixelScale);
         cameraAim.copy(previewAim);
       }
-      const detailAim = this.model.position
-        .clone()
-        .add(new THREE.Vector3(0, 1.85, 0));
+      // Aim down the reading slot, not at a newly selected file that could
+      // still be several lanes away. Keep the return in frame as it descends.
+      let readingY = this.model.position.y;
+      for (const old of this.outgoing)
+        readingY = Math.max(readingY, old.group.position.y);
+      const detailAim = new THREE.Vector3(0, readingY + 1.85, entryZ - 2.17);
       detailAim.addScaledVector(right, (0.5 - framing.detailX) * width / pixelScale);
       detailAim.addScaledVector(up, (framing.detailY - 0.5) * height / pixelScale);
       cameraAim.lerp(detailAim, detail);
+      // Allow a short visible lift above the shelf. Follow the rest of the
+      // extraction even before the lens turns, keeping the upper edge in view.
+      if (this.lift.value > 0.401 || this.outgoing.some((old) => old.lift.value > 0.401)) {
+        const rise = Math.max(0, readingY - shelfY - 0.1);
+        cameraAim.y += (rise - 0.18 * (1 - Math.exp(-rise / 0.18))) * (1 - detail);
+      }
     }
     const cameraPosition = cameraAim
       .clone()
@@ -1815,12 +1831,19 @@ export class ArchiveScene {
       cameraPosition.x += this.pointer.x * 0.12;
       cameraPosition.y -= this.pointer.y * 0.12;
     }
-    const cameraTransition = this.targetDetail || this.detail > 0.01
-      ? this.motion.detailTransition
-      : this.motion.selectionTransition;
-    const cameraBlend = cinematic ? 1 : cameraTransition ? 1 - Math.exp(-dt * 5) : 1;
+    const framingDetail = this.targetDetail || wasDetail;
+    const cameraTransition = framingDetail ? animateDetail : animateRail;
+    const cameraBlend = cinematic || !cameraTransition
+      ? 1
+      : 1 - Math.exp(-dt * (framingDetail ? 9 : 5));
     this.camera.position.lerp(cameraPosition, cameraBlend);
     this.cameraAim.lerp(cameraAim, cameraBlend);
+    // The lift is already damped. Keeping eye and aim on the same carriage
+    // avoids a second lag in altitude without changing the smoothed rotation.
+    if (!cinematic) {
+      this.camera.position.y += cameraAim.y - this.cameraAim.y;
+      this.cameraAim.y = cameraAim.y;
+    }
     this.camera.lookAt(this.cameraAim);
     this.camera.fov = THREE.MathUtils.lerp(
       this.camera.fov,
@@ -1849,7 +1872,10 @@ export class ArchiveScene {
     // until the camera catches up (a brief white wash that exit never showed).
     const renderedDistance = this.camera.position.distanceTo(this.cameraAim);
     const fogTheme = this.themeAmount;
-    fog.near = renderedDistance + THREE.MathUtils.lerp(5 - 4 * fogTheme, -1, detail);
+    // In inspection, the print and the refracting lid would both receive
+    // fog. Start it behind the turned cassette, including its far corner.
+    const focusDepth = cinematic ? -1 : CASSETTE_RADIUS;
+    fog.near = renderedDistance + THREE.MathUtils.lerp(5 - 4 * fogTheme, focusDepth, detail);
     fog.far = renderedDistance + THREE.MathUtils.lerp(25 - 9 * fogTheme, 12, detail);
 
     if (lens) {
@@ -1886,6 +1912,7 @@ export class ArchiveScene {
     // In Visit the travelling lamp first strikes an ordinary linked tray.
     // Switch to the inspection geometry under the flare, at the same position.
     this.model.visible = !this.visit || !lens || sourceFrame >= 756;
+    if (this.spine) this.spine.mesh.visible = !cinematic;
     if (this.model.visible) hidden.add(cellKey(this.selectedCell));
     this.drawnCells = [];
     this.relayPoints.clear();
@@ -1948,7 +1975,7 @@ export class ArchiveScene {
       !cinematic &&
       Boolean(this.targetDetail) &&
       detail > 0.9 &&
-      this.pulseGain < 0.01 &&
+      (!this.pulses.length || this.pulseGain < 0.01) &&
       this.clearance > 0.3;
     this.container.dataset.inspection =
       this.returnY !== null

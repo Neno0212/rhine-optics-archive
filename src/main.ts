@@ -1,5 +1,5 @@
 import { bindGalleryZoom } from "./gallery-zoom";
-import { carryFavorites, type IdRepair } from "./archive-ids";
+import { carryFavorites, printedNumber, type IdRepair } from "./archive-ids";
 import { version as appVersion } from "../package.json";
 import { isWindows, pasteShortcut, shortcutModifier } from "./shortcuts";
 import { createRollingClock } from "./rolling-clock";
@@ -886,7 +886,9 @@ function renderDetail() {
   tabTransition.cancel();
   const r = records[selected] ?? records[0];
   if (!r) return;
-  $("#object-id").textContent = "NO." + String(selected + 1).padStart(3, "0");
+  const objectId = $("#object-id");
+  objectId.textContent = printedNumber(r.id);
+  objectId.title = r.id;
   $("#detail-content").innerHTML = `
   <div class="detail-kicker"><span>01 / IMAGE RECORD</span><span>${escapeHtml(r.id)}　/　${escapeHtml(r.format)}</span></div>
   <div class="detail-rule"></div>
