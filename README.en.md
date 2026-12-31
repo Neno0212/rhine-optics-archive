@@ -35,7 +35,7 @@ A 3D personal visual archive and Bilibili image hosting client for **macOS** and
 
 With a standard-mapped controller, press X / □ to open the catalog or Y / △ for favorites. Use the shoulder buttons to switch categories and the triggers to change thumbnail size. Press X / □ in the catalog to filter by color and tag. Select a color in the detail view to copy its hex value.
 
-![Rhine Optics Archive](docs/catalog-v0.1.12.png)
+![Rhine Optics Archive](docs/catalog-v0.1.13.png)
 
 ## Download and installation
 

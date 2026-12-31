@@ -122,6 +122,25 @@ test("shoulders cut the upper outside corner and triggers cut the lower one", ()
   }
 });
 
+test("navigation icons are outlined and both sticks share a frame with distinct labels", () => {
+  for (const family of ["ps", "xbox"]) {
+    const glyphs = glyphsFor(family);
+    for (const key of ["move", "adjust", "menu", "view", "left", "right"]) {
+      assert.doesNotMatch(glyphs[key], /fill="currentColor"/, key);
+    }
+    const paths = (svg) =>
+      [...svg.matchAll(/<path [^>]*d="([^"]+)"/g)].map((m) => m[1]);
+    const [leftFrame, leftLetter] = paths(glyphs.left);
+    const [rightFrame, rightLetter] = paths(glyphs.right);
+    assert.match(leftFrame, /Z$/);
+    assert.equal(leftFrame, rightFrame);
+    assert.ok(leftLetter && rightLetter);
+    assert.notEqual(leftLetter, rightLetter);
+    assert.match(glyphs.left, /aria-label="左摇杆"/);
+    assert.match(glyphs.right, /aria-label="右摇杆"/);
+  }
+});
+
 test("controller glyphs use scalable paths with a shared vertical center", () => {
   for (const family of ["ps", "xbox"]) {
     const glyphs = glyphsFor(family);

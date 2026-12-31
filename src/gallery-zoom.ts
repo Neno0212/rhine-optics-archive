@@ -1,3 +1,5 @@
+import { icon } from "./terminal-ui";
+
 const levels = ["总览", "紧凑", "标准", "大图"];
 const key = "rhine-gallery-zoom";
 const clamp = (n: number) => Math.max(0, Math.min(levels.length - 1, n));
@@ -11,12 +13,12 @@ try {
 
 export const zoomControls = `<div class="gallery-zoom" role="group" aria-label="缩略图大小">
   <span class="zoom-name"></span>
-  <button type="button" data-zoom-out aria-label="缩小缩略图" title="缩小缩略图"><span data-pad-slot="out"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h4v4H1zM6 1h4v4H6zM11 1h4v4h-4zM1 6h4v4H1zM6 6h4v4H6zM11 6h4v4h-4zM1 11h4v4H1zM6 11h4v4H6zM11 11h4v4h-4z"/></svg></button>
+  <button type="button" data-zoom-out aria-label="缩小缩略图" title="缩小缩略图"><span data-pad-slot="out"></span>${icon("minus")}</button>
   <span class="zoom-scale">
     <span class="zoom-ticks" aria-hidden="true">${levels.map(() => "<i></i>").join("")}</span>
     <input type="range" min="0" max="${levels.length - 1}" step="1" aria-label="缩略图大小"/>
   </span>
-  <button type="button" data-zoom-in aria-label="放大缩略图" title="放大缩略图"><span data-pad-slot="in"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></svg></button>
+  <button type="button" data-zoom-in aria-label="放大缩略图" title="放大缩略图"><span data-pad-slot="in"></span>${icon("plus")}</button>
 </div>`;
 
 export function bindGalleryZoom(grid: HTMLElement) {
@@ -30,10 +32,6 @@ export function bindGalleryZoom(grid: HTMLElement) {
     grid.dataset.zoom = String(zoom);
     controls.querySelector(".zoom-name")!.textContent = levels[zoom];
     input.value = String(zoom);
-    controls.style.setProperty(
-      "--zoom-position",
-      `${(zoom / (levels.length - 1)) * 100}%`,
-    );
     input.setAttribute("aria-valuetext", levels[zoom]);
     smaller.disabled = zoom === 0;
     larger.disabled = zoom === levels.length - 1;

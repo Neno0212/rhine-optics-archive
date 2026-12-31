@@ -32,10 +32,6 @@
   color: var(--theme-ink);
   border-color: var(--theme-accent);
 }
-.gallery-modal .search-field > span:first-child {
-  height: 19px;
-  width: 19px;
-}
 .gallery-modal .search-field input,
 .gallery-modal .search-field input::placeholder {
   font: inherit;
@@ -258,6 +254,14 @@
   scrollbar-width: thin;
   scrollbar-color: var(--theme-line) transparent;
   padding: 4px 2px 10px;
+}
+/* Zoom measures the new card bounds synchronously. Even the reduced-motion
+   transition can otherwise leave the old geometry in place for one frame. */
+.reduce-motion .gallery-grid,
+.reduce-motion
+  .gallery-grid
+  :is(.gallery-thumb-wrap, .gallery-card-meta, .gallery-card-meta strong) {
+  transition-property: none;
 }
 .gallery-card {
   min-width: 0;
@@ -718,12 +722,12 @@
   display: flex;
   align-items: center;
   flex: none;
-  gap: 5px;
+  gap: 2px;
   color: var(--theme-ink);
 }
 .gallery-zoom button {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
 }
@@ -733,33 +737,38 @@
 .gallery-zoom button:not(:disabled):hover {
   color: var(--theme-accent);
 }
-.gallery-zoom svg {
-  width: 15px;
-  height: 15px;
-  fill: currentColor;
+.gallery-zoom button > svg {
+  width: 18px;
+  height: 18px;
 }
 .zoom-name {
-  font-size: 12px;
-  color: var(--theme-muted);
-  margin-right: 5px;
+  font-size: var(--label-size);
+  margin-right: 6px;
+  white-space: nowrap;
 }
 .zoom-scale {
+  --zoom-thumb: 14px;
+  --zoom-stop: 4px;
   position: relative;
   display: grid;
   align-items: center;
 }
 .zoom-ticks {
   position: absolute;
-  inset-inline: 4px;
+  /* Align the four stops with the native thumb's travel. */
+  inset-inline: calc((var(--zoom-thumb) - var(--zoom-stop)) / 2);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: linear-gradient(to right, var(--theme-marker) var(--zoom-position), var(--theme-line) var(--zoom-position)) center / 100% 2px no-repeat;
   pointer-events: none;
 }
+.zoom-scale:is(:hover, :focus-within) .zoom-ticks {
+  background: linear-gradient(var(--theme-line), var(--theme-line)) center /
+    100% 1px no-repeat;
+}
 .zoom-ticks i {
-  width: 1px;
-  height: 8px;
+  width: var(--zoom-stop);
+  height: var(--zoom-stop);
   margin: 0;
   background: var(--theme-muted);
 }
@@ -768,29 +777,40 @@
   appearance: none;
   margin: 0;
   padding: 0;
-  width: 100px;
-  height: 28px;
+  width: 98px;
+  height: 36px;
   background: transparent;
   cursor: ew-resize;
 }
 .gallery-zoom input::-webkit-slider-thumb {
   appearance: none;
-  width: 9px;
-  height: 16px;
+  width: var(--zoom-thumb);
+  height: var(--zoom-stop);
   border-radius: 0;
-  background: var(--theme-ink);
+  background: var(--position-mark);
   border: 0;
 }
+.gallery-zoom input::-moz-range-track {
+  background: transparent;
+}
 .gallery-zoom input::-moz-range-thumb {
-  width: 9px;
-  height: 16px;
+  width: var(--zoom-thumb);
+  height: var(--zoom-stop);
   border-radius: 0;
-  background: var(--theme-ink);
+  background: var(--position-mark);
   border: 0;
 }
 .gallery-zoom input:focus-visible,
 .gallery-zoom button:focus-visible {
   outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .gallery-zoom button {
+    width: 44px;
+  }
+  .gallery-zoom :is(button, input) {
+    height: 44px;
+  }
 }
 @container (max-width:625px) {
   .gallery-modal > .modal-bottom {
@@ -804,10 +824,10 @@
     padding-right: 6px;
   }
   .gallery-zoom {
-    gap: 1px;
+    gap: 0;
   }
   .gallery-zoom input {
-    width: 70px;
+    width: 74px;
   }
   .gallery-grid[data-zoom="2"] {
     gap: 9px 6px;
@@ -822,6 +842,10 @@
     width: 22px;
     height: 22px;
     font-size: 14px;
+  }
+  .gallery-grid:not([data-zoom="3"]) .gallery-card-icon .terminal-icon {
+    width: 14px;
+    height: 14px;
   }
   .gallery-grid:not([data-zoom="3"])
     .gallery-card-actions:not(:has(.gallery-bulk-check)) {
@@ -851,8 +875,21 @@
   }
 }
 @container (max-width:360px) {
-  .zoom-name {
+  .zoom-name,
+  .catalog-manage :is(.manage-prefix, .manage-arrow) {
     display: none;
+  }
+  :root:not([data-pad]) .catalog-manage {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
+  #result-count {
+    border: 0;
+    padding: 0;
+  }
+  .gallery-zoom input {
+    width: 62px;
   }
   .gallery-grid[data-zoom="0"] .gallery-card-icon {
     width: 19px;

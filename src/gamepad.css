@@ -93,8 +93,7 @@
   color: var(--theme-ink);
 }
 [data-pad] #stage .system-footer [data-pad-hint] {
-  font-size: 16px;
-  gap: 10px 30px;
+  column-gap: 26px;
   flex-wrap: wrap;
 }
 [data-pad] .pad-action,
@@ -104,19 +103,19 @@
   justify-content: center;
   white-space: nowrap;
   flex: none;
-  gap: 7px;
+  gap: 5px;
 }
 [data-pad] [data-pad-slot] {
   align-self: center;
   pointer-events: none;
 }
 [data-pad] .pad-action .pad-glyph + .pad-glyph {
-  margin-left: -4px;
+  margin-left: -2px;
 }
 [data-pad] #stage svg.pad-glyph {
   display: block;
   flex: none;
-  height: var(--key-size, 24px);
+  height: var(--key-size, 22px);
   width: auto;
   fill: none;
   color: var(--theme-ink);
@@ -143,7 +142,7 @@
   gap: 7px;
   font-size: 14px;
 }
-/* Trim the former keycap padding between the symbol and its label. */
+/* The bare face marks have more whitespace than the utility icons. */
 [data-pad] .pad-action:has(.pad-letter),
 [data-pad] #stage .page-back:has(.pad-letter) {
   gap: 3px;
@@ -153,7 +152,7 @@
 }
 [data-pad] .catalog-nav,
 [data-pad] .preference-tabs {
-  --key-size: 22px;
+  --key-size: 20px;
 }
 [data-pad] .catalog-nav [data-pad-slot="next"] {
   margin-right: 4px;
@@ -164,10 +163,11 @@
   align-items: center;
   gap: 12px;
 }
-[data-pad] .gallery-modal [data-pad-hint="gallery"] {
-  position: relative;
-}
 @container (min-width: 900px) {
+  [data-pad] .gallery-modal [data-pad-hint="gallery"] {
+    position: relative;
+    padding-inline: 3cqw;
+  }
   [data-pad] .gallery-modal [data-pad-hint="gallery"]::before,
   [data-pad] .gallery-modal [data-pad-hint="gallery"]::after {
     content: "";
@@ -176,37 +176,46 @@
     border-left: var(--rule);
   }
   [data-pad] .gallery-modal [data-pad-hint="gallery"]::before {
-    left: -3cqw;
+    left: 0;
   }
   [data-pad] .gallery-modal [data-pad-hint="gallery"]::after {
-    right: -3cqw;
+    right: 0;
   }
 }
 [data-pad] .catalog-manage {
   display: inline-flex;
   align-items: center;
   flex: none;
-  gap: 7px;
+  gap: 5px;
   padding: 0;
-  --key-size: 21px;
 }
+/* Keep both triggers stationary as the gallery cycles through sizes. */
 [data-pad] .gallery-zoom {
   justify-self: end;
-  gap: 9px;
-  --key-size: 22px;
+  gap: 4px;
+  --key-size: 20px;
 }
-[data-pad] .gallery-zoom button {
-  width: auto;
+[data-pad] .gallery-zoom .zoom-scale {
+  display: none;
+}
+[data-pad] .gallery-zoom .zoom-name {
+  display: block;
+  width: 30px;
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--theme-ink);
+}
+[data-pad] .gallery-zoom [data-zoom-out] {
+  order: -1;
 }
 [data-pad] .gallery-zoom button:disabled {
   opacity: 0.55;
 }
-[data-pad] .gallery-zoom input {
-  width: 84px;
-}
+[data-pad] .gallery-modal:has(.catalog-filter[open]) .gallery-zoom,
 [data-pad]
   .gallery-modal:has(.catalog-filter[open])
-  :is(.catalog-nav, .catalog-status, .gallery-zoom)
+  :is(.catalog-nav, .catalog-status)
   [data-pad-slot] {
   visibility: hidden;
 }
@@ -232,7 +241,10 @@
   outline-offset: 2px;
   scroll-margin-block: 110px 12px;
 }
-[data-pad] #stage :is(.category-filters, .preference-tabs) button[data-pad-current] {
+[data-pad]
+  #stage
+  :is(.category-filters, .preference-tabs)
+  button[data-pad-current] {
   outline-offset: -2px;
 }
 [data-pad] #stage .gallery-card .catalog-photo[data-pad-current],
@@ -285,9 +297,9 @@
   grid-template-columns: repeat(3, auto);
   justify-content: start;
   align-items: center;
-  gap: 10px 18px;
-  font-size: 14px;
-  --key-size: 22px;
+  gap: 8px 20px;
+  font-size: 13px;
+  --key-size: 21px;
   color: var(--theme-ink);
 }
 [data-pad] #stage .viewer-help .pad-action {
@@ -296,16 +308,43 @@
 [data-pad] #stage:not([data-layout="desktop"]) .system-footer [data-pad-hint] {
   font-size: 13px;
   gap: 8px 18px;
-  --key-size: 22px;
+  --key-size: 21px;
 }
 @media (max-width: 540px) {
-  [data-pad] #stage[data-layout="portrait"] .system-footer [data-pad-hint] {
-    gap: 2px 12px;
-    --key-size: 18px;
+  [data-pad]
+    #stage:not([data-layout="desktop"])
+    .system-footer
+    [data-pad-hint] {
+    gap: 2px 14px;
+    --key-size: 19px;
     font-size: 12px;
   }
   [data-pad] #stage[data-layout="portrait"] .detail-content {
     bottom: 54px;
+  }
+}
+@media (max-width: 480px) {
+  [data-pad]
+    #stage[data-mode="archive"]
+    .system-footer
+    [data-pad-hint="archive"] {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    justify-items: start;
+    column-gap: 20px;
+  }
+  [data-pad] #stage .system-footer [data-pad-hint="detail"] {
+    max-width: 18em;
+  }
+}
+@media (max-width: 480px) and (max-height: 440px) {
+  [data-pad]
+    #stage[data-layout="compact"]
+    :is(.archive-counter, .column-navigation, .detail-content) {
+    bottom: 56px;
+  }
+  [data-pad] #stage[data-layout="compact"] .archive-navigation {
+    bottom: 124px;
   }
 }
 [data-pad] #stage[data-layout="compact"] .viewer-help {
@@ -313,6 +352,27 @@
   font-size: 12px;
   gap: 8px 12px;
   --key-size: 20px;
+}
+@media (max-width: 560px) {
+  [data-pad] #stage[data-layout="compact"] .viewer-footer {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  [data-pad] #stage[data-layout="compact"] .viewer-help {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    gap: 4px 12px;
+  }
+  [data-pad] #stage[data-layout="compact"] .viewer-actions button {
+    min-width: 84px;
+    padding-inline: 6px;
+  }
+}
+@media (min-width: 440px) and (max-width: 560px) {
+  [data-pad] #stage[data-layout="compact"] .viewer-help {
+    grid-template-columns: repeat(6, max-content);
+  }
 }
 [data-pad] #stage[data-layout="portrait"] .viewer-parts {
   bottom: calc(var(--bottom-edge) + 142px);
@@ -322,9 +382,9 @@
 }
 [data-pad] #stage[data-layout="portrait"] .viewer-help {
   justify-content: center;
-  gap: 6px 10px;
-  font-size: 11px;
-  --key-size: 18px;
+  gap: 6px 14px;
+  font-size: 12px;
+  --key-size: 20px;
 }
 @container (max-width:1080px) {
   [data-pad] .terminal-modal [data-pad-hint] {
@@ -336,28 +396,27 @@
     --key-size: 22px;
     font-size: 13px;
   }
-  [data-pad] .gallery-zoom .zoom-name {
-    display: none;
-  }
 }
 @container (max-width:820px) {
-  [data-pad] .catalog-status #result-count {
-    display: none;
-  }
-  [data-pad] .gallery-zoom input {
-    width: 48px;
-  }
   [data-pad] .terminal-modal [data-pad-hint] {
-    gap: 10px;
+    gap: 14px;
     --key-size: 20px;
     font-size: 12px;
   }
 }
 @container (max-width:690px) {
-  [data-pad] .gallery-modal .gallery-zoom,
+  [data-pad] .catalog-status #result-count,
   [data-pad] .page-heading [data-pad-hint],
   [data-pad] .catalog-nav [data-pad-slot],
   [data-pad] .preference-tabs [data-pad-slot] {
+    display: none;
+  }
+}
+@container (max-width:520px) {
+  [data-pad] #stage .gallery-modal > .modal-bottom {
+    grid-template-columns: auto 1fr;
+  }
+  [data-pad] .gallery-modal .gallery-zoom {
     display: none;
   }
   [data-pad] .gallery-modal .catalog-manage {
@@ -367,10 +426,10 @@
     justify-content: center;
   }
   [data-pad] .gallery-modal [data-pad-hint] {
-    grid-column: 2;
+    gap: 10px;
   }
 }
-@container (max-width:320px) {
+@container (max-width:265px) {
   [data-pad] .gallery-modal [data-pad-hint] .pad-action:nth-child(-n + 2) {
     display: none;
   }

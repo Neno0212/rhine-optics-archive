@@ -34,6 +34,7 @@ import { ContentTransition, SurfaceTransition } from "./ui-transitions";
 import { BootSequence } from "./boot";
 import { loadBootWebfonts } from "./boot-lettering";
 import { wrap, type ArchiveNavigation } from "./archive-loop";
+import { fileTickWindow } from "./file-ticks";
 import {
   records,
   categories,
@@ -172,12 +173,37 @@ $("#stage").innerHTML = `
   <svg id="inspection-marks" viewBox="0 0 1920 1080" aria-hidden="true"><path id="inspection-lines"/><g id="inspection-corners"></g><circle id="inspection-point" r="1.8"/></svg>
   <div id="inspection-text" aria-hidden="true">OPTICAL VAULT:<strong>PRIVATE ALBUM RECORD</strong></div>
   <section id="archive-ui" class="archive-ui" aria-label="影像档案选择">
-    <div class="archive-callout"><div class="eyebrow">OPTICS ARCHIVE <span>/</span> <span id="archive-category">精选档案</span></div><button class="file-title" data-action="open">SPECIMEN: <span id="selected-title">孤星轨道 · 蓝移观测</span><span class="file-open">${icon("open")}</span></button><div class="callout-rule"><i></i></div><div class="file-summary"><span id="selected-id">PHOTO ID　X-<span id="selected-code">001</span></span><span id="selected-clearance">WEBP</span></div><div class="callout-actions"><button class="read-file" data-action="open">查看图像详情 <span>${icon("forward")}</span></button><button class="quick-copy-link" data-action="quick-copy-raw">复制直链</button></div></div>
-    <div id="hover-label" class="hover-label" hidden>X-<span id="hover-code">001</span> / <span id="hover-title"></span></div>
+    <div class="archive-callout">
+      <div class="eyebrow">
+        <span id="selected-id"><span id="selected-serial">X-<span id="selected-code">001</span></span><span id="selected-raw"></span></span>
+        <span aria-hidden="true">/</span><span id="selected-clearance">WEBP</span>
+      </div>
+      <button class="file-title" data-action="open">SPECIMEN: <span id="selected-title">孤星轨道 · 蓝移观测</span><span class="file-open">${icon("open")}</span></button>
+      <div class="callout-rule"><i></i></div>
+      <div class="file-summary"><span id="selected-spec"></span><span class="file-palette" aria-hidden="true"></span></div>
+      <div class="callout-actions">
+        <button class="read-file" data-action="open">查看图像详情 <span>${icon("forward")}</span></button>
+        <button class="quick-copy-link" data-action="quick-copy-raw">${icon("link")}复制直链</button>
+      </div>
+    </div>
+    <div id="hover-label" class="hover-label" hidden><span id="hover-serial">X-<span id="hover-code">001</span></span><span id="hover-raw"></span> / <span id="hover-title"></span></div>
     <div class="archive-counter"><span class="tiny-label">PHOTO / SELECT</span><div><span id="selected-number">01</span><i>/</i><span class="count-total">02</span></div></div>
-    <div class="archive-navigation"><button data-action="prev" aria-label="上一张图像">↑</button><div id="file-ticks" class="file-ticks"></div><button data-action="next" aria-label="下一张图像">↓</button></div>
-    <div class="column-navigation"><button data-action="column-prev" aria-label="上一相册列">←</button><div><span id="column-number">ALBUM <span id="column-index">01</span> / 05</span><strong id="column-name">精选档案</strong></div><button data-action="column-next" aria-label="下一相册列">→</button></div>
-    <div class="archive-hint"><kbd>←</kbd> <kbd>→</kbd> 切相册 <span>／</span> <kbd>↑</kbd> <kbd>↓</kbd> 切照片 <span>／</span> <kbd>ENTER</kbd> 解密详情 <span>／</span> <kbd>${shortcutModifier}V</kbd> 贴图上传</div>
+    <div class="archive-navigation" role="group" aria-label="切换照片">
+      <button data-action="prev" aria-label="上一张图像">${icon("back")}</button>
+      <div id="file-ticks" class="file-ticks"></div>
+      <button data-action="next" aria-label="下一张图像">${icon("forward")}</button>
+    </div>
+    <div class="column-navigation" role="group" aria-label="切换相册">
+      <button data-action="column-prev" aria-label="上一相册列">${icon("back")}</button>
+      <div><span id="column-number">ALBUM <span id="column-index">01</span> / 05</span><strong id="column-name">精选档案</strong></div>
+      <button data-action="column-next" aria-label="下一相册列">${icon("forward")}</button>
+    </div>
+    <div class="archive-hint">
+      <span><kbd>← →</kbd>切相册</span>
+      <span><kbd>↑ ↓</kbd>切照片</span>
+      <span><kbd>Enter</kbd>查看详情</span>
+      <span><kbd>${shortcutModifier}V</kbd>贴图上传</span>
+    </div>
   </section>
   <section id="detail-ui" class="detail-ui" aria-label="图像档案详情" hidden>
     <button class="back-button" data-action="back">${icon("back")} <span>返回相册</span><small>ESC</small></button>
@@ -370,23 +396,34 @@ const hoverTitle = createRollingText($("#hover-title"), {
   ...textOptions,
   text: "",
 });
-const categoryTitle = createRollingText($("#archive-category"), {
-  ...textOptions,
-  text: $("#archive-category").textContent ?? "",
-});
 const clearanceTitle = createRollingText($("#selected-clearance"), {
   ...textOptions,
   text: $("#selected-clearance").textContent ?? "",
 });
-const rollingTitles = [
-  selectionTitle,
-  columnTitle,
-  hoverTitle,
-  categoryTitle,
-  clearanceTitle,
-];
+const rollingTitles = [selectionTitle, columnTitle, hoverTitle, clearanceTitle];
 const selectedCode = createRollingNumber($("#selected-code"), codeOptions);
 const hoverCode = createRollingNumber($("#hover-code"), codeOptions);
+// Only roll numbers that round-trip exactly. Legacy backups may use custom IDs.
+function showArchiveId(
+  slot: "selected" | "hover",
+  id: string,
+  animated: boolean,
+  direction: "up" | "down" | "auto" = "auto",
+) {
+  const value = Number(id.slice(2));
+  const standard =
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    id === "X-" + String(value).padStart(3, "0");
+  const serial = $(`#${slot}-serial`);
+  const wasHidden = serial.hidden;
+  serial.hidden = !standard;
+  $(`#${slot}-raw`).textContent = standard ? "" : id;
+  if (standard) {
+    const counter = slot === "selected" ? selectedCode : hoverCode;
+    counter.update({ value, animated: animated && !wasHidden, direction });
+  }
+}
 const audio = new TerminalAudio();
 let musicSuppressed = false;
 function configureAudio() {
@@ -583,18 +620,31 @@ window.visualViewport?.addEventListener("resize", fit);
 window.visualViewport?.addEventListener("scroll", fit);
 matchMedia("(pointer: coarse)").addEventListener("change", fit);
 fit();
-function rebuildFileTicks(files: number[]) {
-  const visible = files.slice(0, 12);
-  $("#file-ticks").innerHTML = visible
-    .map((index) => {
-      const record = records[index];
-      if (!record) return "";
-      const isSel = index === selected;
-      return `<button data-select="${index}" class="${isSel ? "selected" : ""}" aria-pressed="${isSel}" aria-label="选择档案 ${escapeHtml(record.id)} ${escapeHtml(record.title)}" title="${escapeHtml(record.id)} · ${escapeHtml(record.title)}"></button>`;
-    })
-    .join("");
+function rebuildFileTicks(files: number[], current: number) {
+  const ticks = $("#file-ticks");
+  const hadFocus = ticks.contains(document.activeElement);
+  const { start, visible, canStep } = fileTickWindow(files, current);
+  $<HTMLButtonElement>('[data-action="prev"]').disabled = !canStep;
+  $<HTMLButtonElement>('[data-action="next"]').disabled = !canStep;
+
+  // Reuse the five targets so stepping through a long album keeps focus local.
+  while (ticks.childElementCount > visible.length) {
+    ticks.lastElementChild!.remove();
+  }
+  visible.forEach((index, offset) => {
+    const button =
+      (ticks.children[offset] as HTMLButtonElement | undefined) ??
+      ticks.appendChild(document.createElement("button"));
+    const record = records[index];
+    const active = index === selected;
+    button.dataset.select = String(index);
+    button.classList.toggle("selected", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.title = `${start + offset + 1} / ${files.length} · ${record.id} · ${record.title}`;
+    button.setAttribute("aria-label", `选择档案 ${button.title}`);
+    if (active && hadFocus) button.focus({ preventScroll: true });
+  });
 }
-rebuildFileTicks(columnFiles(fileLocation(selected).lane));
 
 function setMode(next: Mode) {
   if (workbench?.enabled && next === "detail") next = "archive";
@@ -696,14 +746,36 @@ function stepColumn(direction: number) {
   const target = files.includes(remembered) ? remembered : (files[0] ?? 0);
   select(target, { axis: "lane", direction });
 }
+function paletteColors(palette?: string[]) {
+  return Array.isArray(palette)
+    ? palette.filter(
+        (hex) => typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex),
+      )
+    : [];
+}
+
 function updateSelection(navigation?: ArchiveNavigation) {
   const r = records[selected] ?? records[0];
-  if (!r) return;
+  if (!r) {
+    rebuildFileTicks([], 0);
+    return;
+  }
   $(".quick-copy-link").hidden = r.source.startsWith("vault:");
   const { lane } = fileLocation(selected);
   const files = columnFiles(lane);
   $("#library-name").textContent = archiveColumns[lane];
   $(".file-title").title = r.title;
+  $("#selected-id").title = r.id;
+  $("#selected-spec").textContent = r.lead;
+  $(".file-palette").replaceChildren(
+    ...paletteColors(r.palette)
+      .slice(0, 3)
+      .map((color) => {
+        const swatch = document.createElement("i");
+        swatch.style.backgroundColor = color;
+        return swatch;
+      }),
+  );
   selectionTitle.update({
     text: r.title,
     animated: motionActive("rollingText") && mode === "archive",
@@ -712,21 +784,18 @@ function updateSelection(navigation?: ArchiveNavigation) {
     text: r.clearance,
     animated: motionActive("rollingText") && mode === "archive",
   });
-  categoryTitle.update({
-    text: r.category,
-    animated: motionActive("rollingText") && mode === "archive",
-  });
   const direction =
     navigation && "axis" in navigation
       ? navigation.direction > 0
         ? "up"
         : "down"
       : "auto";
-  selectedCode.update({
-    value: Number(r.id.replace(/\D/g, "")) || selected + 1,
-    animated: motionActive("rollingNumbers") && mode === "archive",
+  showArchiveId(
+    "selected",
+    r.id,
+    motionActive("rollingNumbers") && mode === "archive",
     direction,
-  });
+  );
   const position = Math.max(1, files.indexOf(selected) + 1);
   $(".system-footer").style.setProperty(
     "--album-position",
@@ -740,7 +809,12 @@ function updateSelection(navigation?: ArchiveNavigation) {
         ? direction
         : "auto",
   });
-  $(".count-total").textContent = String(files.length).padStart(2, "0");
+  const total = String(files.length).padStart(2, "0");
+  $(".count-total").textContent = total;
+  $(".archive-counter").style.setProperty(
+    "--count-digits",
+    String(total.length),
+  );
   columnCounter.update({
     value: lane + 1,
     animated: motionActive("rollingNumbers") && mode === "archive",
@@ -749,13 +823,14 @@ function updateSelection(navigation?: ArchiveNavigation) {
         ? direction
         : "auto",
   });
+  $("#column-name").title = archiveColumns[lane];
   columnTitle.update({
     text: archiveColumns[lane],
     animated: motionActive("rollingText") && mode === "archive",
   });
   $<HTMLButtonElement>('[data-action="column-prev"]').disabled = false;
   $<HTMLButtonElement>('[data-action="column-next"]').disabled = false;
-  rebuildFileTicks(files);
+  rebuildFileTicks(files, position - 1);
   $("#saved-count").textContent = String(saved.size).padStart(2, "0");
 }
 function replayBoot(forcePreview = false) {
@@ -849,8 +924,7 @@ function renderDetail() {
 }
 function overview() {
   const r = records[selected] ?? records[0];
-  const swatches = (r.palette ?? [])
-    .filter((hex) => /^#[0-9a-f]{6}$/i.test(hex))
+  const swatches = paletteColors(r.palette)
     .map(
       (hex) =>
         `<button type="button" class="spectrum-swatch" data-copy-hex="${hex}" title="复制色值 ${hex}" aria-label="复制色值 ${hex}"><i style="background:${hex}"></i><span>${hex}</span></button>`,
@@ -2273,11 +2347,7 @@ document.addEventListener("keydown", (e) => {
   if (
     e.key === "Enter" &&
     (document.activeElement === document.body ||
-      document.activeElement?.id === "detail-content" ||
-      ["prev", "next", "column-prev", "column-next"].includes(
-        (document.activeElement as HTMLElement)?.dataset.action ?? "",
-      ) ||
-      (document.activeElement as HTMLElement)?.dataset.select)
+      document.activeElement?.id === "detail-content")
   ) {
     e.preventDefault();
     if (mode === "boot") setMode("archive");
@@ -2502,10 +2572,7 @@ function bindScene(scene: ArchiveScene, cell?: { lane: number; row: number }) {
     const animated = motionActive("rollingText") && mode === "archive";
     const numbersAnimated =
       motionActive("rollingNumbers") && mode === "archive";
-    hoverCode.update({
-      value: Number(records[i].id.slice(2)),
-      animated: !label.hidden && numbersAnimated,
-    });
+    showArchiveId("hover", records[i].id, !label.hidden && numbersAnimated);
     hoverTitle.update({
       text: records[i].title,
       animated: !label.hidden && animated,

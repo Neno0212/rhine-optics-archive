@@ -120,6 +120,25 @@ try {
     await page.locator(".terminal-modal").waitFor({ state: "detached" });
   }
 
+  // The toolbar glyphs should stay lighter than their touch targets.
+  for (const action of ["upload", "settings"]) {
+    const button = page.locator(`.system-nav [data-action="${action}"]`);
+    const hit = await button.boundingBox();
+    const icon = await button.locator("svg").boundingBox();
+    assert.ok(hit.width >= 44 && hit.height >= 44);
+    assert.ok(icon.width <= 20 && icon.height <= 20);
+  }
+  const activeTick = page.locator('#file-ticks [aria-pressed="true"]');
+  const start = await activeTick.getAttribute("data-select");
+  await page.locator('.archive-navigation [data-action="next"]').press("Enter");
+  assert.notEqual(await activeTick.getAttribute("data-select"), start);
+  await page.locator('.archive-navigation [data-action="prev"]').press("Space");
+  assert.equal(await activeTick.getAttribute("data-select"), start);
+  assert.equal(
+    await page.locator("#stage").getAttribute("data-mode"),
+    "archive",
+  );
+
   await press(3);
   await capture("empty-ps");
   const glyph = page.locator(".favorite-pad svg");
@@ -163,6 +182,14 @@ try {
     i++
   )
     await press(13);
+  // Resizing with the last card focused must keep the caption in view
+  // immediately, without needing a second press at maximum zoom.
+  const zoom = page.locator(".gallery-zoom input");
+  await press(6);
+  assert.equal(await page.locator(".zoom-name").innerText(), "标准");
+  assert.equal(await zoom.isVisible(), false);
+  await press(7);
+  assert.equal(await page.locator(".zoom-name").innerText(), "大图");
   await capture("last");
   assert.ok(
     await last.evaluate((el) => {
@@ -293,6 +320,38 @@ try {
   assert.ok(
     await page.locator(".gallery-modal").evaluate((el) => el.matches(":focus")),
   );
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.waitForFunction(
+    () => document.querySelector("#stage").dataset.layout === "portrait",
+  );
+  assert.ok(
+    await page
+      .locator("#result-count")
+      .evaluate(
+        (el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1,
+      ),
+    "The photo count must fit beside the zoom controls on a narrow screen",
+  );
+  assert.equal(await zoom.isVisible(), true);
+  await zoom.press("Home");
+  for (const [index, label] of ["总览", "紧凑", "标准", "大图"].entries()) {
+    if (index) await zoom.press("ArrowRight");
+    assert.equal(await zoom.getAttribute("aria-valuetext"), label);
+    assert.equal(
+      await page.locator(".gallery-grid").getAttribute("data-zoom"),
+      String(index),
+    );
+    assert.equal(
+      await page.locator("[data-zoom-out]").isDisabled(),
+      index === 0,
+    );
+    assert.equal(
+      await page.locator("[data-zoom-in]").isDisabled(),
+      index === 3,
+    );
+  }
+  await page.locator("[data-zoom-out]").click();
+  assert.equal(await zoom.inputValue(), "2");
   await page.keyboard.press("/");
   assert.ok(
     await page

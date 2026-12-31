@@ -62,7 +62,7 @@ export function galleryMarkup(view: Catalog) {
       ${pageHeading(
         favorites ? "saved" : "search",
         `
-        <label class="search-field"><span></span><input type="search" id="archive-search" value="${esc(query)}" placeholder="搜索名称、编号或标签" aria-keyshortcuts="/ Meta+k Control+k" aria-label="搜索相册" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
+        <label class="search-field">${icon("search")}<input type="search" id="archive-search" value="${esc(query)}" placeholder="搜索名称、编号或标签" aria-keyshortcuts="/ Meta+k Control+k" aria-label="搜索相册" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
         <button class="catalog-upload" data-action="upload" title="拖入图片、按 ${pasteShortcut} 贴图，或选择文件">${icon("upload")}上传</button>`,
       )}
       <div class="catalog-nav">
@@ -74,7 +74,16 @@ export function galleryMarkup(view: Catalog) {
       </div>
       ${bulkBarMarkup(categories.slice(1))}
       <div id="search-results" class="gallery-grid"></div>
-      <div class="modal-bottom"><div class="catalog-status"><span id="result-count" aria-live="polite"></span><button class="catalog-manage" aria-label="相册管理" data-action="settings" title="账号、相册备份和 AI 队列"><span data-pad-slot="menu"></span>相册管理<span class="manage-arrow">${icon("open")}</span></button></div><div data-pad-hint="gallery"></div>${zoomControls}</div>
+      <div class="modal-bottom">
+        <div class="catalog-status">
+          <span id="result-count" aria-live="polite"></span>
+          <button class="catalog-manage" aria-label="相册管理" data-action="settings" title="账号、相册备份和 AI 队列">
+            <span data-pad-slot="menu"></span><span><span class="manage-prefix">相册</span>管理</span><span class="manage-arrow">${icon("open")}</span>
+          </button>
+        </div>
+        <div data-pad-hint="gallery"></div>
+        ${zoomControls}
+      </div>
     </section>
   </div>`;
 }

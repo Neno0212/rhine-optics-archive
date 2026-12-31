@@ -8,35 +8,29 @@
 .callout-actions {
   display: flex;
   align-items: center;
-  gap: 18px;
-  margin-top: 4px;
+  gap: 24px;
+  margin-top: 28px;
+  white-space: nowrap;
 }
 
 .quick-copy-link {
-  background: transparent;
-  border: 0;
-  padding: 6px 0;
-  font: inherit;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  color: #626b60;
-  cursor: pointer;
-  border-bottom: 1px solid transparent;
-  transition: color 0.18s ease, border-color 0.18s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+  color: var(--theme-ink);
+  transition: color 0.18s ease;
+}
+
+.quick-copy-link .terminal-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .quick-copy-link:hover {
-  color: #222a25;
-  border-bottom-color: #d5a348;
-}
-
-[data-dark-surface="true"] .quick-copy-link {
-  color: var(--theme-muted);
-}
-
-[data-dark-surface="true"] .quick-copy-link:hover {
-  color: var(--theme-ink);
-  border-bottom-color: var(--theme-accent);
+  color: var(--theme-accent);
 }
 
 /* 2x2 Action Matrix in Detail Panel (inspired by Rhine-Music-Database detail.webp) */
@@ -175,21 +169,6 @@
   color: #994320;
   border-color: #994320;
   margin-left: auto;
-}
-
-/* Unified nav status dot for Settings button */
-.nav-status-dot {
-  width: 7px;
-  height: 7px;
-  display: inline-block;
-  flex-shrink: 0;
-  background: #c69238;
-  transform: rotate(45deg);
-  transition: background-color 0.25s ease;
-}
-
-.nav-status-dot[data-connected="true"] {
-  background: #6d8a55;
 }
 
 /* macOS Overlay Titlebar drag region (only active in Tauri desktop) */

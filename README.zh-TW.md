@@ -35,7 +35,7 @@
 
 接上標準對應的手把後，按 X / □ 開啟目錄，按 Y / △ 查看收藏。肩鍵切換分類，扳機鍵調整縮圖大小。在目錄中按 X / □ 可依色系和標籤篩選。點選詳細資料中的色帶即可複製十六進位色碼。
 
-![Rhine Optics Archive](docs/catalog-v0.1.12.png)
+![Rhine Optics Archive](docs/catalog-v0.1.13.png)
 
 ## 下載與安裝
 

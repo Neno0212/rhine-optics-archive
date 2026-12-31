@@ -26,9 +26,13 @@ export function focusPad(el?: HTMLElement | null) {
   if (!el) return;
   el.focus({ preventScroll: true });
   if (el === document.activeElement) markCurrent(el);
-  // The button owns focus, but the caption belongs to its enclosing card.
-  const target = el.closest(".gallery-card") ?? el;
-  target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // On short displays a large thumbnail can fill the entire grid. Anchor
+  // oversized cards at the bottom to keep the caption and focus corners visible.
+  const card = el.closest<HTMLElement>(".gallery-card");
+  const grid = card?.parentElement;
+  const block =
+    card && grid && card.offsetHeight > grid.clientHeight ? "end" : "nearest";
+  (card ?? el).scrollIntoView({ block, inline: "nearest" });
 }
 
 export function focusPanel(panel: HTMLElement) {

@@ -37,7 +37,8 @@ function shoulder(side: "L" | "R", suffix: "B" | "T" | "1" | "2") {
 function stick(side: "L" | "R") {
   return glyph(
     side === "L" ? "左摇杆" : "右摇杆",
-    `<path transform="translate(9 5)" d="${letters[side]}" stroke-width="2"/><path d="M5 18H19" stroke-width="3"/>`,
+    `<path d="M8 3H16L21 8V16L16 21H8L3 16V8Z"/>
+    <path transform="translate(9 7.5)" d="${letters[side]}" stroke-width="1.9"/>`,
   );
 }
 export function glyphsFor(family: PadFamily) {
@@ -66,24 +67,24 @@ export function glyphsFor(family: PadFamily) {
     in: shoulder("R", ps ? "2" : "T"),
     menu: glyph(
       ps ? "Options" : "Menu",
-      '<path d="M4 6H20M4 12H20M4 18H20" stroke-width="2.5"/>',
+      '<path d="M5 6H19M5 12H19M5 18H19" stroke-width="2"/>',
     ),
     view: ps
       ? glyph(
           "Share / Create",
-          '<path d="M12 3V6M5 6 7 8M19 6 17 8" stroke-width="2"/><path d="M9 10H15V22H9Z" fill="currentColor" stroke="none"/>',
+          '<path d="M12 4V6M5 6 7 8M19 6 17 8M9 11H15V20H9Z" stroke-width="2"/>',
         )
       : glyph(
           "View",
-          '<path d="M2 4H16V8H7V14H2ZM9 10H22V20H9Z" fill="currentColor" stroke="none"/>',
+          '<path d="M5 15H3V5H16V6M8 10H21V19H8Z" stroke-width="2"/>',
         ),
     move: glyph(
       "方向键",
-      '<path d="M9 2H15V9H22V15H15V22H9V15H2V9H9Z" fill="currentColor" stroke="none"/>',
+      '<path d="M9.5 5H14.5V9.5H19V14.5H14.5V19H9.5V14.5H5V9.5H9.5Z" stroke-width="2"/>',
     ),
     adjust: glyph(
       "左右",
-      '<path d="M9 6 2 12 9 18ZM15 6 22 12 15 18Z" fill="currentColor" stroke="none"/>',
+      '<path d="M9 6.5 3.5 12 9 17.5M15 6.5 20.5 12 15 17.5" stroke-width="2"/>',
     ),
     left: stick("L"),
     right: stick("R"),
