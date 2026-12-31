@@ -74,6 +74,19 @@ try {
   await page.waitForFunction(
     () => window.rhine?.stats().ready && !document.querySelector("#loading"),
   );
+  // Under reduced motion the archive can settle before WebView2 reads its
+  // first frame. A cached frame must retain the displayed scene's counts.
+  const idleFrame = await page.waitForFunction(() => {
+    const { reusedFrames, renderedFrames, drawCalls, triangles } =
+      window.rhine.stats();
+    return reusedFrames > 0 && { renderedFrames, drawCalls, triangles };
+  });
+  const idle = await idleFrame.jsonValue();
+  assert.ok(
+    idle.renderedFrames > 0 && idle.drawCalls > 0 && idle.triangles > 0,
+    `Empty render stats on a cached frame: ${JSON.stringify(idle)}`,
+  );
+  await idleFrame.dispose();
   async function press(button, id) {
     await page.evaluate(
       async ([key, name]) => {

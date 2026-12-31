@@ -2003,7 +2003,6 @@ export class ArchiveScene {
       bokehUniforms.aperture.value = THREE.MathUtils.lerp(bokehUniforms.aperture.value,
         rack.aperture * this.quality.depthOfField / 100, rack.blend);
     }
-    this.renderer.info.reset();
     // Keep all simulation and picking current. Reuse the composited canvas only
     // when its actual inputs are identical, including late textures and materials.
     const state = this.renderState;
@@ -2034,6 +2033,8 @@ export class ArchiveScene {
       });
       if (!state.end()) { this.reusedFrames++; return; }
     }
+    // Cached frames still display the last draw. Reset counters only when drawing again.
+    this.renderer.info.reset();
     this.renderedFrames++;
     const shadow = this.shadowState;
     shadow.begin();
